@@ -1,0 +1,22 @@
+; Geçit's setup: extra steps around Tauri's NSIS installer.
+
+; Before installing: close any Geçit that is running, including a portable
+; copy saved under another name ("gecit (1).exe"), which would otherwise keep
+; the port and the new one couldn't start. The installer itself is left alone.
+!macro NSIS_HOOK_PREINSTALL
+  nsExec::Exec `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "Get-Process | Where-Object { $$_.ProcessName -like 'gecit*' -and $$_.ProcessName -notlike '*setup*' -and $$_.Id -ne $$PID } | Stop-Process -Force"`
+  Pop $0
+  Sleep 500
+!macroend
+
+; Before uninstalling: close Geçit, put Windows' proxy setting back as it was
+; before Geçit, and forget "start with Windows".
+!macro NSIS_HOOK_PREUNINSTALL
+  nsExec::Exec `taskkill /F /IM gecit.exe`
+  Pop $0
+  Sleep 500
+  IfFileExists "$INSTDIR\gecit.exe" 0 +3
+    nsExec::Exec `"$INSTDIR\gecit.exe" --restore-proxy`
+    Pop $0
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Gecit"
+!macroend

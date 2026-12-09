@@ -27,7 +27,7 @@ Geçit aynı işi tek bir exe ile yapıyor:
 
 | | SplitWire-Turkey | Geçit |
 | --- | --- | --- |
-| Kurulum | .NET 8, VC++, sürücüler, servisler | Tek exe (~8 MB), kurulum yok |
+| Kurulum | .NET 8, VC++, sürücüler, servisler | 2,3 MB setup (yönetici izni yok) ya da tek exe |
 | Yönetici izni | Gerekli | Gerekmez |
 | Doğru yöntemi bulmak | blockcheck: 2–50 dakika | Otomatik test: ~1 saniye |
 | Discord'a müdahale | `version.dll` (drover) Discord klasörüne kopyalanır | Hiçbir dosyaya dokunmaz |
@@ -41,7 +41,10 @@ Geçit aynı işi tek bir exe ile yapıyor:
 
 ## Kullanım
 
-1. [Releases](https://github.com/emirhankiziloglu/gecit/releases/latest) sayfasından `gecit.exe`'yi indirip çalıştır.
+1. [Releases](https://github.com/emirhankiziloglu/gecit/releases/latest) sayfasından **`Gecit-Setup-<sürüm>.exe`**'yi
+   indirip çalıştır. Yönetici izni istemez; Geçit'i senin hesabına kurar, Başlat menüsüne ekler ve
+   güncellemede aynı yere yazar. Kaldırınca Windows proxy ayarını ve "Windows açılınca başlat"ı geri alır.
+   Kurulum istemiyorsan aynı sayfadaki **`gecit-<sürüm>-portable.exe`** tek başına çalışır.
    (İmzalı değil; SmartScreen uyarırsa **Ek bilgi → Yine de çalıştır**.)
 2. Geçit kendini test eder, işe yarayan yöntemi seçer ve Windows'un proxy ayarını yalnızca listedeki
    siteler (Discord, Roblox, Wattpad…) için kendine yönlendirir.
@@ -173,7 +176,8 @@ exe'yi sil. Ayarlar `%APPDATA%\Gecit` klasöründedir.
 
 ```powershell
 npm ci
-npx tauri build --no-bundle      # src-tauri\target\release\gecit.exe
+npx tauri build                  # setup: src-tauri\target\release\bundle\nsis\
+npx tauri build --no-bundle      # yalnızca exe: src-tauri\target\release\gecit.exe
 cd src-tauri; cargo test
 ```
 

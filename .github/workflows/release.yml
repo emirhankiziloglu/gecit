@@ -25,18 +25,22 @@ jobs:
       - run: npm ci
       - run: cargo test --release
         working-directory: src-tauri
-      - run: npx tauri build --no-bundle
+      - run: npx tauri build
       - name: Package
         shell: pwsh
         run: |
+          $v = "${{ github.ref_name }}".TrimStart('v')
           New-Item -ItemType Directory dist-release | Out-Null
-          Copy-Item src-tauri/target/release/gecit.exe dist-release/gecit.exe
-          $hash = (Get-FileHash -Algorithm SHA256 dist-release/gecit.exe).Hash.ToLower()
-          [IO.File]::WriteAllText("$PWD/dist-release/gecit.exe.sha256", "$hash  gecit.exe`n")
+          Copy-Item "src-tauri/target/release/bundle/nsis/Gecit_${v}_x64-setup.exe" "dist-release/Gecit-Setup-$v.exe"
+          Copy-Item src-tauri/target/release/gecit.exe "dist-release/gecit-$v-portable.exe"
+          foreach ($f in Get-ChildItem dist-release -Filter *.exe) {
+            $hash = (Get-FileHash -Algorithm SHA256 $f.FullName).Hash.ToLower()
+            [IO.File]::WriteAllText("$($f.FullName).sha256", "$hash  $($f.Name)`n")
+          }
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          gh release create "${{ github.ref_name }}" dist-release/gecit.exe dist-release/gecit.exe.sha256 `
+          gh release create "${{ github.ref_name }}" (Get-ChildItem dist-release | ForEach-Object FullName) `
             --title "Geçit ${{ github.ref_name }}" --generate-notes

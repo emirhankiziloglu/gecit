@@ -14,6 +14,7 @@ import Dashboard from './pages/Dashboard';
 import Method from './pages/Method';
 import Settings from './pages/Settings';
 import Sites from './pages/Sites';
+import TitleBar from './TitleBar';
 
 export type Page = 'dashboard' | 'method' | 'sites' | 'apps' | 'settings';
 
@@ -42,7 +43,7 @@ function Sidebar({ page, go, state }: { page: Page; go: (p: Page) => void; state
   const label = state.error ? t('Başlatılamadı', "Couldn't start") : state.running ? t('Çalışıyor', 'Running') : t('Durduruldu', 'Stopped');
   return (
     <Box component="nav" sx={{ width: 232, flexShrink: 0, display: 'flex', flexDirection: 'column', p: 2, pr: 1.5 }}>
-      <Stack direction="row" sx={{ alignItems: 'center', gap: 1.25, px: 1, py: 1, mb: 2 }}>
+      <Stack data-tauri-drag-region direction="row" sx={{ alignItems: 'center', gap: 1.25, px: 1, py: 1, mb: 2, '& *': { pointerEvents: 'none' } }}>
         <Logo size={34} />
         <Box>
           <Typography sx={{ fontWeight: 800, fontSize: 17, letterSpacing: '-0.01em', lineHeight: 1.1 }}>Geçit</Typography>
@@ -135,13 +136,15 @@ export default function App() {
       <NotifyContext.Provider value={notify}>
         <Box sx={{ display: 'flex', height: '100vh', bgcolor: 'background.frame' }}>
           <Sidebar page={page} go={setPage} state={state} />
+          <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+          <TitleBar />
           <Box
             component="main"
             sx={(theme) => ({
               flex: 1,
-              minWidth: 0,
-              m: 1,
-              ml: 0,
+              minHeight: 0,
+              mr: 1,
+              mb: 1,
               borderRadius: '20px',
               bgcolor: 'background.default',
               outline: `1px solid ${(theme.vars || theme).palette.line.main}`,
@@ -155,6 +158,7 @@ export default function App() {
               {page === 'apps' && <Apps {...props} />}
               {page === 'settings' && <Settings {...props} />}
             </Box>
+          </Box>
           </Box>
         </Box>
         <Snackbar

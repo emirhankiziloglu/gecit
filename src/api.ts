@@ -115,7 +115,7 @@ export function useGecit(ms = 1000) {
 
 const now = Date.now();
 const mockState: GecitState = {
-  version: '0.4.0',
+  version: '0.4.1',
   running: true,
   port: 10801,
   error: null,

@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Gecit",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "identifier": "dev.gecit.app",
   "build": {
     "frontendDist": "../dist",
@@ -20,7 +20,10 @@
         "minHeight": 620,
         "center": true,
         "visible": false,
-        "backgroundColor": "#FAFAFA"
+        "backgroundColor": "#FAFAFA",
+        "decorations": false,
+        "shadow": true,
+        "scrollBarStyle": "fluentOverlay"
       }
     ],
     "security": {
@@ -28,13 +31,33 @@
     }
   },
   "bundle": {
-    "active": false,
+    "active": true,
     "icon": [
       "icons/icon.png",
       "icons/icon.ico"
     ],
     "publisher": "Emirhan Kızıloğlu",
     "copyright": "© 2026 Emirhan Kızıloğlu — emirhankiziloglu.com",
-    "homepage": "https://emirhankiziloglu.com"
+    "homepage": "https://emirhankiziloglu.com",
+    "targets": [
+      "nsis"
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "Turkish",
+          "English"
+        ],
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico",
+        "installerHooks": "windows/hooks.nsh"
+      }
+    },
+    "shortDescription": "Discord ve engelli siteler için DPI aşımı",
+    "longDescription": "Geçit: DPI bypass for Discord and other blocked sites in Turkey. No services, drivers or administrator rights."
   }
 }

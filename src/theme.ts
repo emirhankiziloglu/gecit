@@ -86,15 +86,6 @@ export const theme = createTheme({
         body: { backgroundColor: theme.vars.palette.background.frame, userSelect: 'none' },
         'input, textarea, .selectable': { userSelect: 'text' },
         '.tabular-nums, table': { fontVariantNumeric: 'tabular-nums' },
-        '*::-webkit-scrollbar': { width: 12, height: 12 },
-        '*::-webkit-scrollbar-track': { background: 'transparent' },
-        '*::-webkit-scrollbar-thumb': {
-          backgroundColor: theme.vars.palette.line.strong,
-          borderRadius: 999,
-          border: '3px solid transparent',
-          backgroundClip: 'content-box',
-        },
-        '*::-webkit-scrollbar-thumb:hover': { backgroundColor: theme.vars.palette.text.secondary },
         '@media (prefers-reduced-motion: reduce)': {
           '*, *::before, *::after': { transitionDuration: '0.01ms !important', animationDuration: '0.01ms !important' },
         },
