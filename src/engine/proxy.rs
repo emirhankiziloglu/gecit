@@ -1,0 +1,363 @@
+//! Geçit's proxy on 127.0.0.1: SOCKS5 and HTTP (CONNECT, and plain
+//! requests) on one port, told apart by the first byte. It also serves the
+//! PAC file Windows' proxy setting points at (`/gecit.pac`).
+//!
+//! For each connection: the name is looked up over DNS over HTTPS, the
+//! server is connected, and the connection's ClientHello is sent the way the
+//! chosen [`Strategy`] says. Everything after that is passed along
+//! untouched: the TLS itself is still between the app and the site, Geçit
+//! can't read it.
+
+use super::{doh, tls, Live, Stats};
+use std::io;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, RwLock};
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long the rest of a ClientHello (or an HTTP request's head) may take.
+const READ_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_HEAD: usize = 16 * 1024;
+
+fn bad(what: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, what.into())
+}
+
+/// One accepted connection, start to end.
+pub async fn handle(client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats>) -> io::Result<()> {
+    client.set_nodelay(true)?;
+    let mut first = [0u8; 1];
+    if client.peek(&mut first).await? == 0 {
+        return Ok(());
+    }
+    if first[0] == 5 {
+        socks5(client, live, stats).await
+    } else {
+        http(client, live, stats).await
+    }
+}
+
+// ---- SOCKS5 ----
+
+const GENERAL_FAILURE: u8 = 0x01;
+const HOST_UNREACHABLE: u8 = 0x04;
+const REFUSED: u8 = 0x05;
+const COMMAND_NOT_SUPPORTED: u8 = 0x07;
+const ADDRESS_NOT_SUPPORTED: u8 = 0x08;
+
+async fn socks_reply(client: &mut TcpStream, code: u8) -> io::Result<()> {
+    client.write_all(&[5, code, 0, 1, 0, 0, 0, 0, 0, 0]).await
+}
+
+async fn socks5(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats>) -> io::Result<()> {
+    let mut head = [0u8; 2];
+    client.read_exact(&mut head).await?;
+    let mut methods = vec![0u8; head[1] as usize];
+    client.read_exact(&mut methods).await?;
+    if !methods.contains(&0) {
+        client.write_all(&[5, 0xff]).await?;
+        return Err(bad("SOCKS5: only no-authentication is supported"));
+    }
+    client.write_all(&[5, 0]).await?;
+
+    let mut req = [0u8; 4];
+    client.read_exact(&mut req).await?;
+    let host = match req[3] {
+        1 => {
+            let mut ip = [0u8; 4];
+            client.read_exact(&mut ip).await?;
+            std::net::Ipv4Addr::from(ip).to_string()
+        }
+        3 => {
+            let mut len = [0u8; 1];
+            client.read_exact(&mut len).await?;
+            let mut name = vec![0u8; len[0] as usize];
+            client.read_exact(&mut name).await?;
+            String::from_utf8(name).map_err(|_| bad("SOCKS5: bad host name"))?
+        }
+        4 => {
+            let mut ip = [0u8; 16];
+            client.read_exact(&mut ip).await?;
+            std::net::Ipv6Addr::from(ip).to_string()
+        }
+        _ => {
+            socks_reply(&mut client, ADDRESS_NOT_SUPPORTED).await?;
+            return Err(bad("SOCKS5: address type"));
+        }
+    };
+    let mut port = [0u8; 2];
+    client.read_exact(&mut port).await?;
+    let port = u16::from_be_bytes(port);
+    if req[1] != 1 {
+        socks_reply(&mut client, COMMAND_NOT_SUPPORTED).await?;
+        return Err(bad("SOCKS5: only CONNECT is supported"));
+    }
+    let upstream = match connect(&host, port, &stats).await {
+        Ok(u) => u,
+        Err(e) => {
+            let code = match e.kind() {
+                io::ErrorKind::ConnectionRefused => REFUSED,
+                io::ErrorKind::NotFound => HOST_UNREACHABLE,
+                _ => GENERAL_FAILURE,
+            };
+            socks_reply(&mut client, code).await?;
+            return Err(e);
+        }
+    };
+    socks_reply(&mut client, 0).await?;
+    relay(client, upstream, Vec::new(), &host, port, live, stats).await
+}
+
+// ---- HTTP ----
+
+/// An HTTP request's head, read whole, and what came after it.
+async fn read_head(client: &mut TcpStream) -> io::Result<(String, Vec<u8>)> {
+    let mut buf = Vec::with_capacity(1024);
+    let mut chunk = [0u8; 2048];
+    loop {
+        let n = tokio::time::timeout(READ_TIMEOUT, client.read(&mut chunk)).await.map_err(|_| bad("HTTP: request head timed out"))??;
+        if n == 0 {
+            return Err(bad("HTTP: closed before the request head ended"));
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        if let Some(end) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            let rest = buf.split_off(end + 4);
+            return Ok((String::from_utf8_lossy(&buf).into_owned(), rest));
+        }
+        if buf.len() > MAX_HEAD {
+            return Err(bad("HTTP: request head too large"));
+        }
+    }
+}
+
+/// `host:port` (or `[v6]:port`) with `default` when there's no port.
+fn split_authority(authority: &str, default: u16) -> Option<(String, u16)> {
+    let authority = authority.rsplit_once('@').map_or(authority, |(_, a)| a);
+    if let Some(rest) = authority.strip_prefix('[') {
+        let (host, after) = rest.split_once(']')?;
+        let port = match after.strip_prefix(':') {
+            Some(p) => p.parse().ok()?,
+            None if after.is_empty() => default,
+            None => return None,
+        };
+        return Some((host.to_string(), port));
+    }
+    let found = match authority.rsplit_once(':') {
+        Some((h, p)) => (h.to_string(), p.parse().ok()?),
+        None => (authority.to_string(), default),
+    };
+    Some(found).filter(|(h, _)| !h.is_empty())
+}
+
+async fn respond(client: &mut TcpStream, status: &str, content_type: &str, body: &str) -> io::Result<()> {
+    let head = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    client.write_all(head.as_bytes()).await?;
+    client.write_all(body.as_bytes()).await?;
+    client.shutdown().await
+}
+
+async fn http(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats>) -> io::Result<()> {
+    let (head, rest) = read_head(&mut client).await?;
+    let line = head.lines().next().unwrap_or_default();
+    let mut parts = line.split_whitespace();
+    let (method, target) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
+
+    if method.eq_ignore_ascii_case("CONNECT") {
+        let Some((host, port)) = split_authority(target, 443) else {
+            return respond(&mut client, "400 Bad Request", "text/plain", "bad CONNECT target\n").await;
+        };
+        let upstream = match connect(&host, port, &stats).await {
+            Ok(u) => u,
+            Err(e) => {
+                let _ = respond(&mut client, "502 Bad Gateway", "text/plain", &format!("Geçit couldn't reach {host}:{port}: {e}\n")).await;
+                return Err(e);
+            }
+        };
+        client.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n").await?;
+        return relay(client, upstream, rest, &host, port, live, stats).await;
+    }
+
+    // Asked of the proxy itself: the PAC file, or a short status page.
+    if target.starts_with('/') {
+        let (port, pac) = {
+            let l = live.read().unwrap_or_else(|e| e.into_inner());
+            (l.port, super::pac(l.port, &l.domains))
+        };
+        return if target.starts_with("/gecit.pac") || target.starts_with("/proxy.pac") {
+            respond(&mut client, "200 OK", "application/x-ns-proxy-autoconfig", &pac).await
+        } else {
+            let body = format!("Geçit {} is running. SOCKS5 and HTTP proxy: 127.0.0.1:{port}\n", env!("CARGO_PKG_VERSION"));
+            respond(&mut client, "200 OK", "text/plain; charset=utf-8", &body).await
+        };
+    }
+
+    // A plain http:// request in absolute form, which servers accept as it is
+    // (RFC 9112 §3.2.2): passed along whole.
+    let Some(after_scheme) = target.strip_prefix("http://") else {
+        return respond(&mut client, "400 Bad Request", "text/plain", "Geçit: unsupported request\n").await;
+    };
+    let authority = after_scheme.split(['/', '?', '#']).next().unwrap_or_default();
+    let Some((host, port)) = split_authority(authority, 80) else {
+        return respond(&mut client, "400 Bad Request", "text/plain", "bad request target\n").await;
+    };
+    let mut upstream = match connect(&host, port, &stats).await {
+        Ok(u) => u,
+        Err(e) => {
+            let _ = respond(&mut client, "502 Bad Gateway", "text/plain", &format!("Geçit couldn't reach {host}:{port}: {e}\n")).await;
+            return Err(e);
+        }
+    };
+    // One request per connection, so every request's Host is disguised.
+    upstream.write_all(disguise_http(&head, true).as_bytes()).await?;
+    upstream.write_all(&rest).await?;
+    stats.note(&host, port);
+    pipe(client, upstream, &stats).await
+}
+
+/// A plain HTTP request head with its Host header's name in mixed case
+/// (`hOSt:`): header names are case-insensitive, so servers read it the
+/// same, but filters matching `Host:` miss it (ByeDPI's `--mod-http=h`).
+/// `close`: ask for the connection to end after the answer.
+fn disguise_http(head: &str, close: bool) -> String {
+    let mut out = String::with_capacity(head.len() + 20);
+    for (i, line) in head.split("\r\n").enumerate() {
+        if i > 0 && line.is_empty() {
+            break;
+        }
+        let name = line.split(':').next().unwrap_or_default().trim().to_ascii_lowercase();
+        if i > 0 && close && (name == "connection" || name == "proxy-connection" || name == "keep-alive") {
+            continue;
+        }
+        if i > 0 && name == "host" {
+            out.push_str("hOSt:");
+            out.push_str(line.split_once(':').map_or("", |(_, v)| v));
+        } else {
+            out.push_str(line);
+        }
+        out.push_str("\r\n");
+    }
+    if close {
+        out.push_str("Connection: close\r\n");
+    }
+    out.push_str("\r\n");
+    out
+}
+
+/// Whether `data` starts like a plain HTTP request whose head is all there.
+fn http_request_head(data: &[u8]) -> Option<usize> {
+    const METHODS: [&[u8]; 8] = [b"GET ", b"POST ", b"HEAD ", b"PUT ", b"DELETE ", b"OPTIONS ", b"PATCH ", b"CONNECT "];
+    if !METHODS.iter().any(|m| data.starts_with(m)) {
+        return None;
+    }
+    data.windows(4).position(|w| w == b"\r\n\r\n").map(|p| p + 4)
+}
+
+// ---- Both ----
+
+/// A connection to `host:port`, the name looked up over DoH.
+async fn connect(host: &str, port: u16, stats: &Stats) -> io::Result<TcpStream> {
+    let addrs = doh::resolve(host, port).await.inspect_err(|_| {
+        stats.failed.fetch_add(1, Ordering::Relaxed);
+    })?;
+    let mut last = None;
+    for addr in addrs.iter().take(4) {
+        match tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(addr)).await {
+            Ok(Ok(s)) => {
+                s.set_nodelay(true)?;
+                return Ok(s);
+            }
+            Ok(Err(e)) => last = Some(e),
+            Err(_) => last = Some(io::Error::new(io::ErrorKind::TimedOut, "connect timed out")),
+        }
+    }
+    stats.failed.fetch_add(1, Ordering::Relaxed);
+    Err(last.unwrap_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("no address for {host}"))))
+}
+
+/// The first flight (the ClientHello, sent the strategy's way), then both
+/// directions untouched.
+async fn relay(mut client: TcpStream, mut upstream: TcpStream, mut first: Vec<u8>, host: &str, port: u16, live: Arc<RwLock<Live>>, stats: Arc<Stats>) -> io::Result<()> {
+    stats.note(host, port);
+    if first.is_empty() {
+        // TLS clients speak first; should the server instead, just relay.
+        let mut buf = vec![0u8; 16 * 1024];
+        let n = tokio::select! {
+            r = client.read(&mut buf) => r?,
+            _ = upstream.readable() => 0,
+        };
+        buf.truncate(n);
+        first = buf;
+    }
+    if let Some(want) = tls::record_len(&first) {
+        while first.len() < want {
+            let mut more = vec![0u8; want - first.len()];
+            let got = tokio::time::timeout(READ_TIMEOUT, client.read(&mut more)).await.map_err(|_| bad("ClientHello timed out"))??;
+            if got == 0 {
+                return Ok(());
+            }
+            first.extend_from_slice(&more[..got]);
+        }
+        let strategy = live.read().unwrap_or_else(|e| e.into_inner()).strategy;
+        let (hello, rest) = first.split_at(want);
+        let writes = strategy.writes(hello);
+        log::debug!("{host}:{port}: ClientHello for {} sent as {} ({} writes)", tls::sni(hello).unwrap_or("(no name)"), strategy.label(), writes.len());
+        for w in &writes {
+            upstream.write_all(w).await?;
+            upstream.flush().await?;
+        }
+        upstream.write_all(rest).await?;
+        stats.up.fetch_add(first.len() as u64, Ordering::Relaxed);
+    } else if let Some(end) = http_request_head(&first) {
+        // Plain HTTP through a tunnel (SOCKS5 or CONNECT to port 80).
+        let head = disguise_http(&String::from_utf8_lossy(&first[..end]), false);
+        upstream.write_all(head.as_bytes()).await?;
+        upstream.write_all(&first[end..]).await?;
+        stats.up.fetch_add(first.len() as u64, Ordering::Relaxed);
+    } else if !first.is_empty() {
+        upstream.write_all(&first).await?;
+        stats.up.fetch_add(first.len() as u64, Ordering::Relaxed);
+    }
+    pipe(client, upstream, &stats).await
+}
+
+async fn pipe(mut client: TcpStream, mut upstream: TcpStream, stats: &Stats) -> io::Result<()> {
+    stats.active.fetch_add(1, Ordering::Relaxed);
+    let r = tokio::io::copy_bidirectional(&mut client, &mut upstream).await;
+    stats.active.fetch_sub(1, Ordering::Relaxed);
+    if let Ok((up, down)) = r {
+        stats.up.fetch_add(up, Ordering::Relaxed);
+        stats.down.fetch_add(down, Ordering::Relaxed);
+    }
+    r.map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_header_disguised() {
+        let head = "GET http://discord.com/ HTTP/1.1\r\nHost: discord.com\r\nProxy-Connection: keep-alive\r\nAccept: */*\r\n\r\n";
+        assert_eq!(disguise_http(head, true), "GET http://discord.com/ HTTP/1.1\r\nhOSt: discord.com\r\nAccept: */*\r\nConnection: close\r\n\r\n");
+        let head = "GET / HTTP/1.1\r\nhost: discord.com\r\nConnection: keep-alive\r\n\r\n";
+        assert_eq!(disguise_http(head, false), "GET / HTTP/1.1\r\nhOSt: discord.com\r\nConnection: keep-alive\r\n\r\n");
+        assert_eq!(http_request_head(head.as_bytes()), Some(head.len()));
+        assert_eq!(http_request_head(b"\x16\x03\x01"), None);
+    }
+
+    #[test]
+    fn authorities() {
+        assert_eq!(split_authority("discord.com:443", 80), Some(("discord.com".into(), 443)));
+        assert_eq!(split_authority("discord.com", 80), Some(("discord.com".into(), 80)));
+        assert_eq!(split_authority("[::1]:8080", 80), Some(("::1".into(), 8080)));
+        assert_eq!(split_authority("[::1]", 443), Some(("::1".into(), 443)));
+        assert_eq!(split_authority("user:pw@example.com:81", 80), Some(("example.com".into(), 81)));
+        assert_eq!(split_authority(":443", 80), None);
+        assert_eq!(split_authority("x:notaport", 80), None);
+    }
+}

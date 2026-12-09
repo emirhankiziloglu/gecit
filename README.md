@@ -1,0 +1,154 @@
+<div align="center">
+
+<img src="assets/gecit-256.png" width="96" alt="Geçit">
+
+# Geçit
+
+**Discord ve engelli siteler için DPI aşımı. Tek küçük program, Rust ile yazıldı.**<br>
+Servis yok, sürücü yok, DLL enjeksiyonu yok, yönetici izni yok.
+
+[İndir](https://github.com/emirhankiziloglu/gecit/releases/latest) · [Nasıl çalışır](#nasıl-çalışır) · [SSS](#sss) · [English](#english)
+
+<img src="docs/screenshot.png" width="520" alt="Geçit penceresi">
+
+</div>
+
+## Neden?
+
+Türkiye'de Discord, servis sağlayıcıların DPI cihazlarıyla engelleniyor: bağlantının ilk TLS
+mesajında (ClientHello) `discord.com` adı görülünce bağlantı kesiliyor. SplitWire-Turkey gibi
+araçlar bunu ByeDPI, zapret, GoodbyeDPI, WireSock, ProxiFyre, drover (Discord'a DLL), dnscrypt-proxy
+ve Windows servisleriyle çözüyor. Hepsi çalışıyor ama ağır: .NET kurulumu, sürücüler, yönetici izni,
+servisler ve dakikalar süren taramalar gerekiyor.
+
+Geçit aynı işi tek bir exe ile yapıyor:
+
+| | SplitWire-Turkey | Geçit |
+| --- | --- | --- |
+| Kurulum | .NET 8, VC++, sürücüler, servisler | Tek exe (~6 MB), kurulum yok |
+| Yönetici izni | Gerekli | Gerekmez |
+| Doğru yöntemi bulmak | blockcheck: 2–50 dakika | Otomatik test: ~1 saniye |
+| Discord'a müdahale | `version.dll` (drover) Discord klasörüne kopyalanır | Hiçbir dosyaya dokunmaz |
+| Etkilenen trafik | Yönteme göre tüm sistem | Yalnızca listedeki siteler |
+| Kapatınca | Servisleri ayrıca kaldırmak gerekir | Her şey eski haline döner |
+
+## Kullanım
+
+1. [Releases](https://github.com/emirhankiziloglu/gecit/releases/latest) sayfasından `gecit.exe`'yi indirip çalıştır.
+   (İmzalı değil; SmartScreen uyarırsa **Ek bilgi → Yine de çalıştır**.)
+2. Geçit kendini test eder, işe yarayan yöntemi seçer ve Windows'un proxy ayarını yalnızca listedeki
+   siteler (Discord, Roblox, Wattpad…) için kendine yönlendirir.
+3. Tarayıcıda discord.com açılır. Discord uygulaması için **Discord → Geçit ile yeniden başlat**.
+
+İstersen **Windows açılınca başlat** seçeneğini aç. Geçit kapandığında Windows proxy ayarı eski haline
+döner.
+
+> SplitWire-Turkey'in **ByeDPI DLL** kurulumu varsa, Discord klasöründeki `version.dll` Discord'u hâlâ
+> ByeDPI'a (127.0.0.1:1080) gönderir. Geçit bunu fark edip uyarır. Geçit'i kullanmak için SplitWire'da
+> **ByeDPI'ı Kaldır**'a bas.
+
+### Diğer uygulamalar
+
+Geçit `127.0.0.1:10801` adresinde hem **SOCKS5** hem **HTTP** proxy'dir. Proxy ayarı olan her
+uygulamada bu adresi kullanabilirsin.
+
+### Komut satırı
+
+```text
+gecit --check                 bu bağlantıda hangi yöntemin işe yaradığını test eder
+gecit --serve [--port N]      yalnızca proxy'yi çalıştırır (pencere yok)
+gecit --restore-proxy         Windows proxy ayarını geri alır (çökme sonrası)
+```
+
+```text
+> gecit --check
+  none                     discord.com: BLOCKED   gateway.discord.gg: BLOCKED   cdn.discordapp.com: BLOCKED
+  tlsrec-sni               discord.com: ok 58 ms  gateway.discord.gg: ok 59 ms  cdn.discordapp.com: ok 54 ms
+  tlsrec-sni-one-segment   discord.com: ok 57 ms  gateway.discord.gg: ok 60 ms  cdn.discordapp.com: ok 57 ms
+  tlsrec-multi             discord.com: ok 71 ms  gateway.discord.gg: ok 59 ms  cdn.discordapp.com: ok 62 ms
+  tcp-sni                  discord.com: BLOCKED   gateway.discord.gg: BLOCKED   cdn.discordapp.com: BLOCKED
+
+Blocked here. Works: tlsrec-sni
+```
+
+## Nasıl çalışır
+
+DPI cihazı, TLS bağlantısının ilk kaydındaki sunucu adını (SNI) okur. Geçit, uygulamanın gönderdiği
+ClientHello'yu **iki TLS kaydına** böler; kesim noktası sunucu adının ilk harfinden hemen sonradır
+(ByeDPI'daki `--tlsrec 1+s`). Böylece ad hiçbir kayıtta tam olarak görünmez. TLS bu bölmeye izin verir
+(RFC 8446 §5.1). Sunucu aynı ClientHello'yu okur, el sıkışma değişmez. Sonrasında Geçit baytlara
+dokunmadan aktarır; şifreli trafiği okuyamaz.
+
+- **Port 80** (düz HTTP): `Host:` başlığı `hOSt:` olarak gönderilir. Başlık adları büyük/küçük harfe
+  duyarlı değildir, ama filtre bunu yakalamaz.
+- **DNS**: adlar Cloudflare ve Google DNS'ine IP adresi üzerinden **DNS over HTTPS** ile sorulur;
+  servis sağlayıcının DNS'i araya giremez.
+- **Yalnızca listedeki siteler**: Windows'un "kurulum betiği kullan" (PAC) ayarı Geçit'in PAC
+  dosyasına yönlendirilir. Diğer trafiğe hiç dokunulmaz.
+
+Dört yöntem var ve Geçit her açılışta hepsini aynı anda dener:
+
+| Yöntem | Ne yapar |
+| --- | --- |
+| `tlsrec-sni` (varsayılan) | 2 TLS kaydı, ayrı TCP paketlerinde |
+| `tlsrec-sni-one-segment` | 2 TLS kaydı, tek pakette |
+| `tlsrec-multi` | 4 TLS kaydı (ad ortadan da bölünür) |
+| `tcp-sni` | Tek kayıt, ad noktasında iki TCP paketine bölünür |
+
+Aralık 2026'da Türk Telekom hattında TLS kaydı bölmek işe yarıyor, TCP bölmek yaramıyor.
+
+## SSS
+
+**Sesli sohbet çalışıyor mu?** Ses bağlantısının kurulumu (WebSocket) Geçit'ten geçer. Ses akışı UDP
+ile doğrudan gider. Servis sağlayıcın Discord'un ses sunucularının UDP trafiğini de engelliyorsa
+Geçit bunu aşamaz; o durumda WireGuard/WARP tabanlı bir çözüm gerekir.
+
+**Hiçbir yöntem işe yaramadı?** Servis sağlayıcın yalnızca adları değil Discord'un IP adreslerini de
+engelliyor olabilir. Bu tür bir engeli hiçbir DPI aşım aracı aşamaz; VPN gerekir.
+
+**Güvenli mi?** Geçit yalnızca `127.0.0.1` adresini dinler, dışarıdan erişilemez. TLS şifrelemesine
+dokunmaz, trafiği okuyamaz. Kaynak kodu açıktır; yaklaşık 2000 satır Rust.
+
+**Roblox oyunu?** Liste tarayıcıdaki roblox.com içindir. Oyun istemcisi Windows proxy ayarını
+kullanmaz.
+
+**Kaldırmak?** Geçit'i kapat (ayar geri döner), "Windows açılınca başlat" açıksa önce kapat, sonra
+exe'yi sil. Ayarlar `%APPDATA%\Gecit` klasöründedir.
+
+## Kaynaktan derleme
+
+```powershell
+cargo build --release   # target\release\gecit.exe
+cargo test
+```
+
+Rust 1.80+ ve MSVC araç zinciri yeterli.
+
+## Teşekkürler
+
+[ByeDPI](https://github.com/hufrea/byedpi) (TLS kaydı bölme fikri),
+[SplitWire-Turkey](https://github.com/cagritaskn/SplitWire-Turkey) (Türkiye için yöntemleri bir araya
+getirdiği için), [zapret](https://github.com/bol-van/zapret), [GoodbyeDPI](https://github.com/ValdikSS/GoodbyeDPI).
+Geçit bu projelerden kod içermez.
+
+Lisans: [MIT](LICENSE).
+
+---
+
+<a id="english"></a>
+## English
+
+**Geçit** ("passage" in Turkish) gets Discord and other SNI-filtered sites past Turkey's DPI from one
+small Rust program: no services, drivers, DLL injection or administrator rights.
+
+- A local SOCKS5 + HTTP proxy (`127.0.0.1:10801`) that sends each connection's TLS ClientHello split
+  into two TLS records at the server name (ByeDPI's `--tlsrec 1+s`), disguises the `Host` header of
+  plain HTTP, and resolves names over DNS over HTTPS.
+- Tests four strategies against Discord's API, gateway and CDN at once on every start (about a
+  second, versus minutes for blockcheck) and uses the one that works.
+- Points Windows' proxy setting (a PAC file) at itself for listed sites only, and restores it on exit.
+  Browsers and Discord follow it; **Discord → Restart with Geçit** also starts Discord with
+  `--proxy-server`.
+- `gecit --check`, `gecit --serve`, `gecit --restore-proxy` for the command line.
+
+Voice audio (UDP) goes directly, and blocks on Discord's IP addresses can't be bypassed this way.

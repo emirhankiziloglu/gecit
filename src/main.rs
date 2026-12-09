@@ -1,0 +1,140 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+//! Geçit: gets Discord (and other sites blocked by SNI filtering) past
+//! Turkey's DPI, from one small program with no services, drivers or
+//! administrator rights. See README.md.
+
+mod app;
+mod config;
+mod engine;
+mod lang;
+mod system;
+
+use engine::desync::Strategy;
+use std::sync::{Arc, RwLock};
+
+const HELP: &str = "Geçit — DPI bypass for Discord and other blocked sites
+
+USAGE:
+  gecit                       open the window (the usual way)
+  gecit --minimized           open it minimized (how it starts with Windows)
+  gecit --check [HOST...]     test which strategy gets past this connection's filter
+  gecit --serve [--port N] [--strategy NAME]
+                              run only the proxy (SOCKS5 + HTTP on 127.0.0.1), no window
+  gecit --restore-proxy       put Windows' proxy setting back (after a crash)
+
+STRATEGIES: tlsrec-sni (default), tlsrec-sni-one-segment, tlsrec-multi, tcp-sni, none
+";
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let has = |flag: &str| args.iter().any(|a| a == flag);
+    let value = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
+
+    if has("--help") || has("-h") || has("--check") || has("--serve") || has("--restore-proxy") {
+        attach_console();
+        init_log(true);
+        if has("--help") || has("-h") {
+            print!("{HELP}");
+        } else if has("--check") {
+            check(args.iter().skip_while(|a| *a != "--check").skip(1).filter(|a| !a.starts_with("--")).cloned().collect());
+        } else if has("--restore-proxy") {
+            let cfg = config::Config::load();
+            match system::stop_using_script(cfg.previous_proxy.as_ref()) {
+                Ok(()) => println!("Windows' proxy setting is back to how it was."),
+                Err(e) => eprintln!("Couldn't change Windows' proxy setting: {e}"),
+            }
+        } else {
+            let port = value("--port").and_then(|p| p.parse().ok()).unwrap_or(config::DEFAULT_PORT);
+            let strategy = match value("--strategy") {
+                Some(s) => Strategy::from_label(&s).unwrap_or_else(|| {
+                    eprintln!("unknown strategy {s:?}\n\n{HELP}");
+                    std::process::exit(2)
+                }),
+                None => Strategy::default(),
+            };
+            serve(port, strategy);
+        }
+        return;
+    }
+
+    init_log(false);
+    let minimized = has("--minimized");
+    let options = eframe::NativeOptions {
+        viewport: eframe::egui::ViewportBuilder::default()
+            .with_title("Geçit")
+            .with_inner_size([560.0, 760.0])
+            .with_min_inner_size([460.0, 520.0])
+            .with_icon(app::icon()),
+        ..Default::default()
+    };
+    if let Err(e) = eframe::run_native("Geçit", options, Box::new(move |cc| Ok(Box::new(app::App::new(cc, minimized))))) {
+        log::error!("window: {e}");
+    }
+}
+
+/// `--check`: the strategy table, on the console.
+fn check(hosts: Vec<String>) {
+    let hosts: Vec<String> = if hosts.is_empty() { engine::probe::TEST_HOSTS.iter().map(|h| h.to_string()).collect() } else { hosts };
+    println!("Testing {} ...\n", hosts.join(", "));
+    let report = engine::probe::run(&hosts);
+    for row in &report.rows {
+        let cells: Vec<String> = row
+            .outcomes
+            .iter()
+            .map(|(h, o)| match o {
+                engine::probe::Outcome::Answered(ms) => format!("{h}: ok {ms} ms"),
+                engine::probe::Outcome::Blocked => format!("{h}: BLOCKED"),
+                engine::probe::Outcome::NoConnection => format!("{h}: no connection"),
+            })
+            .collect();
+        println!("  {:<24} {}", row.strategy.label(), cells.join("   "));
+    }
+    for h in &report.unresolved {
+        println!("  (couldn't look up {h})");
+    }
+    println!();
+    match (report.blocked, report.best) {
+        (false, _) => println!("Not blocked here: no bypass is needed."),
+        (true, Some(s)) => println!("Blocked here. Works: {}", s.label()),
+        (true, None) => println!("Blocked here, and no strategy got through. Your ISP may block Discord's addresses, not only its name."),
+    }
+}
+
+/// `--serve`: the proxy alone, until Ctrl+C.
+fn serve(port: u16, strategy: Strategy) {
+    let live = Arc::new(RwLock::new(engine::Live { port, strategy, domains: config::Config::load().domains }));
+    match engine::Engine::start(port, live, Arc::new(engine::Stats::default())) {
+        Ok(e) => {
+            println!("Geçit {}: SOCKS5 and HTTP proxy on {} ({}). Ctrl+C stops it.", env!("CARGO_PKG_VERSION"), e.addr, strategy.label());
+            loop {
+                std::thread::park();
+            }
+        }
+        Err(e) => {
+            eprintln!("Couldn't listen on 127.0.0.1:{port}: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+/// A console program's output, from a windowed exe started in a console.
+fn attach_console() {
+    #[cfg(windows)]
+    unsafe {
+        windows_sys::Win32::System::Console::AttachConsole(windows_sys::Win32::System::Console::ATTACH_PARENT_PROCESS);
+    }
+}
+
+/// The log: `%APPDATA%\Gecit\gecit.log` (fresh each start), or the console.
+fn init_log(console: bool) {
+    let mut b = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"));
+    if !console {
+        if let Some(d) = config::dir() {
+            let _ = std::fs::create_dir_all(&d);
+            if let Ok(f) = std::fs::File::create(d.join("gecit.log")) {
+                b.target(env_logger::Target::Pipe(Box::new(f)));
+            }
+        }
+    }
+    let _ = b.try_init();
+}

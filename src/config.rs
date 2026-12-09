@@ -1,0 +1,92 @@
+//! Geçit's settings: `%APPDATA%\Gecit\config.json`.
+
+use crate::engine::desync::Strategy;
+use crate::system::ProxySetting;
+use std::path::PathBuf;
+
+/// Sites blocked in Turkey that Geçit's way gets past (SNI filtering).
+pub const DEFAULT_DOMAINS: &[&str] = &[
+    // Discord
+    "discord.com",
+    "discordapp.com",
+    "discordapp.net",
+    "discord.gg",
+    "discord.media",
+    "discordcdn.com",
+    "discord.dev",
+    "discord.new",
+    "discord.gift",
+    "discordstatus.com",
+    "dis.gd",
+    // Roblox (in the browser)
+    "roblox.com",
+    "rbxcdn.com",
+    "rbx.com",
+    // Wattpad
+    "wattpad.com",
+];
+
+pub const DEFAULT_PORT: u16 = 10801;
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Config {
+    /// The proxy's port on 127.0.0.1.
+    pub port: u16,
+    pub strategy: Strategy,
+    /// Test the strategies at every start and use the best one.
+    pub auto_strategy: bool,
+    /// Point Windows' proxy setting at Geçit's PAC file while Geçit runs.
+    pub system_proxy: bool,
+    /// Look names up over DNS over HTTPS.
+    pub doh: bool,
+    pub domains: Vec<String>,
+    /// "tr" or "en"; none: from Windows' language and region.
+    pub language: Option<String>,
+    /// Windows' proxy setting before Geçit changed it (put back on exit).
+    pub previous_proxy: Option<ProxySetting>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            port: DEFAULT_PORT,
+            strategy: Strategy::default(),
+            auto_strategy: true,
+            system_proxy: true,
+            doh: true,
+            domains: DEFAULT_DOMAINS.iter().map(|d| d.to_string()).collect(),
+            language: None,
+            previous_proxy: None,
+        }
+    }
+}
+
+pub fn dir() -> Option<PathBuf> {
+    std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("Gecit")).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config").join("gecit")))
+}
+
+impl Config {
+    pub fn load() -> Config {
+        dir().and_then(|d| std::fs::read_to_string(d.join("config.json")).ok()).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    }
+
+    pub fn save(&self) {
+        let Some(d) = dir() else { return };
+        let _ = std::fs::create_dir_all(&d);
+        if let Ok(s) = serde_json::to_string_pretty(self) {
+            let tmp = d.join("config.json.tmp");
+            if std::fs::write(&tmp, s).is_ok() {
+                let _ = std::fs::rename(&tmp, d.join("config.json"));
+            }
+        }
+    }
+
+    /// The PAC file's address (changes with the list, so browsers fetch it again).
+    pub fn pac_url(&self) -> String {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.domains.hash(&mut h);
+        format!("http://127.0.0.1:{}/gecit.pac?v={:x}", self.port, h.finish() & 0xffff_ffff)
+    }
+}
