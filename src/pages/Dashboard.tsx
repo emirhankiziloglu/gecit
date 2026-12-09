@@ -150,8 +150,11 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
                 </Typography>
               )}
             </KeyValue>
-            <KeyValue label={t('Şifreli DNS', 'Encrypted DNS')} last>
+            <KeyValue label={t('Şifreli DNS', 'Encrypted DNS')}>
               <Typography sx={{ fontWeight: 600 }}>{state.doh ? t('Açık', 'On') : t('Kapalı', 'Off')}</Typography>
+            </KeyValue>
+            <KeyValue label={t('HTTP → HTTPS yükseltme', 'HTTP → HTTPS upgrade')} last>
+              <Typography sx={{ fontWeight: 600 }}>{state.https_upgrade ? t('Açık', 'On') : t('Kapalı', 'Off')}</Typography>
             </KeyValue>
           </Section>
         </Grid>
@@ -269,7 +272,16 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
               {stats.hosts.slice(0, 12).map((h) => (
                 <TableRow key={h.host} hover>
                   <TableCell sx={{ pl: 3, fontWeight: 500 }} className="selectable">
-                    {h.host}
+                    <Stack direction="row" sx={{ alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                      {h.host}
+                      {h.upgraded > 0 && (
+                        <Tooltip title={t('http:// ile istendi, Geçit HTTPS ile çekti (servis sağlayıcı yavaşlatamaz)', 'Asked for over http://, fetched by Geçit over HTTPS (your ISP can’t slow it down)')}>
+                          <span>
+                            <StatusBadge status="info">{t('HTTPS’e yükseltildi', 'Upgraded to HTTPS')}</StatusBadge>
+                          </span>
+                        </Tooltip>
+                      )}
+                    </Stack>
                   </TableCell>
                   <TableCell align="right">{formatNumber(h.connections, lang)}</TableCell>
                   <TableCell align="right">{formatBytes(h.down)}</TableCell>

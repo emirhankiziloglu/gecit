@@ -9,6 +9,8 @@ export interface HostStat {
   connections: number;
   up: number;
   down: number;
+  /** Connections asked for over HTTP and fetched over HTTPS. */
+  upgraded: number;
   last: number;
 }
 
@@ -28,6 +30,7 @@ export interface GecitState {
   auto_strategy: boolean;
   system_proxy: boolean;
   doh: boolean;
+  https_upgrade: boolean;
   autostart: boolean;
   close_to_tray: boolean;
   language: 'tr' | 'en';
@@ -103,7 +106,7 @@ export function useGecit(ms = 1000) {
 
 const now = Date.now();
 const mockState: GecitState = {
-  version: '0.2.1',
+  version: '0.3.0',
   running: true,
   port: 10801,
   error: null,
@@ -112,6 +115,7 @@ const mockState: GecitState = {
   auto_strategy: true,
   system_proxy: true,
   doh: true,
+  https_upgrade: true,
   autostart: false,
   close_to_tray: true,
   language: 'tr',
@@ -126,11 +130,12 @@ const mockState: GecitState = {
     up: 1_840_000,
     down: 48_300_000,
     hosts: [
-      { host: 'gateway.discord.gg', connections: 2, up: 210_000, down: 9_800_000, last: now - 4_000 },
-      { host: 'cdn.discordapp.com', connections: 61, up: 380_000, down: 31_200_000, last: now - 9_000 },
-      { host: 'discord.com', connections: 44, up: 1_120_000, down: 5_100_000, last: now - 15_000 },
-      { host: 'media.discordapp.net', connections: 19, up: 120_000, down: 2_150_000, last: now - 62_000 },
-      { host: 'discord:80', connections: 2, up: 10_000, down: 50_000, last: now - 600_000 },
+      { host: 'dl.google.com:80', connections: 8, up: 9_000, down: 1_520_000_000, upgraded: 8, last: now - 2_000 },
+      { host: 'gateway.discord.gg', connections: 2, up: 210_000, down: 9_800_000, upgraded: 0, last: now - 4_000 },
+      { host: 'cdn.discordapp.com', connections: 61, up: 380_000, down: 31_200_000, upgraded: 0, last: now - 9_000 },
+      { host: 'discord.com', connections: 44, up: 1_120_000, down: 5_100_000, upgraded: 0, last: now - 15_000 },
+      { host: 'media.discordapp.net', connections: 19, up: 120_000, down: 2_150_000, upgraded: 0, last: now - 62_000 },
+      { host: 'discord:80', connections: 2, up: 10_000, down: 50_000, upgraded: 0, last: now - 600_000 },
     ],
   },
   probe: {

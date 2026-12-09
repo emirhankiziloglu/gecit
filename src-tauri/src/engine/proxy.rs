@@ -13,7 +13,7 @@ use std::io;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -186,7 +186,7 @@ async fn http(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats>)
     if target.starts_with('/') {
         let (port, pac) = {
             let l = live.read().unwrap_or_else(|e| e.into_inner());
-            (l.port, super::pac(l.port, &l.domains))
+            (l.port, super::pac(l.port, &l.domains, l.https_upgrade))
         };
         return if target.starts_with("/gecit.pac") || target.starts_with("/proxy.pac") {
             respond(&mut client, "200 OK", "application/x-ns-proxy-autoconfig", &pac).await
@@ -205,6 +205,21 @@ async fn http(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats>)
     let Some((host, port)) = split_authority(authority, 80) else {
         return respond(&mut client, "400 Bad Request", "text/plain", "bad request target\n").await;
     };
+    // A download over HTTPS instead, when the server can.
+    let (upgrade, strategy) = {
+        let l = live.read().unwrap_or_else(|e| e.into_inner());
+        (l.https_upgrade, l.strategy)
+    };
+    if upgrade && port == 80 && super::upgrade::upgradable(method) {
+        if let Some((tls, answer)) = super::upgrade::try_https(&host, &super::upgrade::origin_form(&head, &host, port), strategy).await {
+            let key = super::host_key(&host, port);
+            stats.note(&host, port);
+            stats.note_upgrade(&key);
+            log::debug!("{host}: HTTP request fetched over HTTPS");
+            client.write_all(&answer).await?;
+            return pipe(client, tls, &stats, &key, 0).await;
+        }
+    }
     let mut upstream = match connect(&host, port, &stats).await {
         Ok(u) => u,
         Err(e) => {
@@ -315,7 +330,24 @@ async fn relay(mut client: TcpStream, mut upstream: TcpStream, mut first: Vec<u8
         upstream.write_all(rest).await?;
         sent = first.len() as u64;
     } else if let Some(end) = http_request_head(&first) {
-        // Plain HTTP through a tunnel (SOCKS5 or CONNECT to port 80).
+        // Plain HTTP through a tunnel (SOCKS5 or CONNECT to port 80): over
+        // HTTPS when the server can, else as it is with the Host disguised.
+        let (upgrade, strategy) = {
+            let l = live.read().unwrap_or_else(|e| e.into_inner());
+            (l.https_upgrade, l.strategy)
+        };
+        let head_text = String::from_utf8_lossy(&first[..end]).into_owned();
+        let method = head_text.split(' ').next().unwrap_or_default();
+        if upgrade && port == 80 && super::upgrade::upgradable(method) {
+            if let Some((mut tls, answer)) = super::upgrade::try_https(host, &super::upgrade::origin_form(&head_text, host, port), strategy).await {
+                stats.note_upgrade(&key);
+                log::debug!("{host}: HTTP request (tunnel) fetched over HTTPS");
+                drop(upstream);
+                tls.write_all(&first[end..]).await?;
+                client.write_all(&answer).await?;
+                return pipe(client, tls, &stats, &key, first.len() as u64).await;
+            }
+        }
         let head = disguise_http(&String::from_utf8_lossy(&first[..end]), false);
         upstream.write_all(head.as_bytes()).await?;
         upstream.write_all(&first[end..]).await?;
@@ -329,7 +361,7 @@ async fn relay(mut client: TcpStream, mut upstream: TcpStream, mut first: Vec<u8
 
 /// Both directions untouched until either side closes. `sent`: bytes of
 /// the first flight already passed along.
-async fn pipe(mut client: TcpStream, mut upstream: TcpStream, stats: &Stats, key: &str, sent: u64) -> io::Result<()> {
+async fn pipe<U: AsyncRead + AsyncWrite + Unpin>(mut client: TcpStream, mut upstream: U, stats: &Stats, key: &str, sent: u64) -> io::Result<()> {
     stats.active.fetch_add(1, Ordering::Relaxed);
     let r = tokio::io::copy_bidirectional(&mut client, &mut upstream).await;
     stats.active.fetch_sub(1, Ordering::Relaxed);

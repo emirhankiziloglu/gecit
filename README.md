@@ -36,6 +36,7 @@ Geçit aynı işi tek bir exe ile yapıyor:
 | Arayüz | Yöntem başına bir sekme, kurulum düğmeleri | Material UI: canlı panel, Discord erişim durumu, geçen sitelerin listesi, açık/koyu tema |
 | Arka planda | Windows servisi | Bildirim alanı simgesi (Başlat/Durdur/Çık) |
 | Çalışıp çalışmadığını görmek | Yok | API, gateway ve CDN için tek tek "Erişilebilir · 58 ms" |
+| Yavaşlatılan HTTP indirmeleri | Yalnızca WireSock/WARP tüneliyle | HTTP → HTTPS yükseltme: ölçümde 0,3 MB/s → 71 MB/s |
 
 ## Kullanım
 
@@ -113,6 +114,28 @@ Dört yöntem var ve Geçit her açılışta hepsini aynı anda dener:
 
 Aralık 2026'da Türk Telekom hattında TLS kaydı bölmek işe yarıyor, TCP bölmek yaramıyor.
 
+## Yavaş indirmeler: HTTP → HTTPS yükseltme
+
+Türk Telekom şifresiz HTTP (port 80) indirmelerini çok yavaşlatıyor. Aralık 2026'da aynı hatta aynı dosya:
+
+| dl.google.com'dan 150 MB | Hız |
+| --- | --- |
+| HTTP, doğrudan | 0,31 MB/s |
+| HTTPS, doğrudan | 62,6 MB/s |
+| HTTP, Geçit üzerinden (yükseltme açık) | **71 MB/s** |
+
+WARP gibi VPN'ler trafiği şifrelediği için bu yavaşlatmaya takılmaz. Geçit ise tünel kurmadan aynı sonucu
+alır: bir uygulama `http://` ile dosya istediğinde, Geçit aynı dosyayı aynı sunucudan HTTPS ile çeker ve
+uygulamaya verir. Google, Fastly, Akamai, Cloudflare gibi çoğu dağıtım sunucusu iki yolu da destekler.
+Sunucuda HTTPS yoksa ya da HTTPS'te hata dönerse Geçit eskisi gibi HTTP ile alır ve o sunucuyu 10 dakika
+boyunca yeniden denemez. Yalnızca GET ve HEAD istekleri yükseltilir; kaldığı yerden devam eden indirmeler
+(Range) de çalışır.
+
+Windows proxy ayarı açıkken tüm `http://` adresleri (yerel ağ hariç) Geçit'ten geçer. Windows proxy
+ayarına uymayan programlar (bazı oyun başlatıcıları gibi) bundan yararlanamaz; onlara Geçit'i HTTP ya da
+SOCKS5 proxy olarak elle verebilirsin. Panel'deki listede yükseltilen siteler "HTTPS'e yükseltildi"
+etiketiyle görünür. **Ayarlar → HTTP indirmelerini HTTPS'e yükselt** ile kapatılabilir.
+
 ## SSS
 
 **Sesli sohbet çalışıyor mu?** Ses bağlantısının kurulumu (WebSocket) Geçit'ten geçer. Ses akışı UDP
@@ -171,6 +194,9 @@ small Rust program: no services, drivers, DLL injection or administrator rights.
 - A Material UI window (Tauri 2 + React): live dashboard with per-service reachability, the sites that
   went through Geçit, strategy results, a site list with presets, light and dark themes, Turkish and English,
   and a notification-area icon.
+- HTTP → HTTPS upgrade: Türk Telekom throttles plain HTTP downloads (0.31 MB/s measured, 62 MB/s for the
+  same file over HTTPS). Geçit fetches `http://` downloads from the same server over HTTPS (71 MB/s through
+  Geçit), falling back to HTTP when the server can't.
 - `gecit --check`, `gecit --serve`, `gecit --restore-proxy` for the command line.
 
 Voice audio (UDP) goes directly, and blocks on Discord's IP addresses can't be bypassed this way.

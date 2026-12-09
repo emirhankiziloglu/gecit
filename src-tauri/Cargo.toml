@@ -1,6 +1,6 @@
 [package]
 name = "gecit"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2021"
 license = "MIT"
 description = "Geçit: DPI bypass for Discord and other blocked sites in Turkey, in one small Rust program. No services, drivers or administrator rights."
@@ -15,6 +15,10 @@ serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
 # DNS over HTTPS (Cloudflare's and Google's JSON API), asked by IP address.
 reqwest = { version = "0.12", default-features = false, features = ["native-tls", "json"] }
+# HTTP downloads fetched over HTTPS (engine/upgrade.rs): Windows' own TLS, as
+# reqwest already uses it.
+native-tls = "0.2"
+tokio-native-tls = "0.3"
 # The window (Material UI in WebView2) and the notification-area icon.
 tauri = { version = "2", features = ["tray-icon"] }
 # A second start brings the running Geçit's window forward instead.

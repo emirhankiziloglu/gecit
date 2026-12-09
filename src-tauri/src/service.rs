@@ -39,6 +39,7 @@ pub struct State {
     auto_strategy: bool,
     system_proxy: bool,
     doh: bool,
+    https_upgrade: bool,
     autostart: bool,
     close_to_tray: bool,
     language: String,
@@ -104,7 +105,7 @@ impl Core {
             crate::lang::set_turkish(l == "tr");
         }
         doh::ENABLED.store(cfg.doh, Ordering::Relaxed);
-        let live = Arc::new(RwLock::new(Live { port: cfg.port, strategy: cfg.strategy, domains: cfg.domains.clone() }));
+        let live = Arc::new(RwLock::new(Live { port: cfg.port, strategy: cfg.strategy, domains: cfg.domains.clone(), https_upgrade: cfg.https_upgrade }));
         Arc::new(Core {
             cfg: Mutex::new(cfg),
             live,
@@ -135,6 +136,7 @@ impl Core {
             auto_strategy: cfg.auto_strategy,
             system_proxy: cfg.system_proxy,
             doh: cfg.doh,
+            https_upgrade: cfg.https_upgrade,
             autostart: system::autostart(),
             close_to_tray: cfg.close_to_tray,
             language: if crate::lang::turkish() { "tr".into() } else { "en".into() },
@@ -289,6 +291,17 @@ impl Core {
                 let on = as_bool()?;
                 doh::ENABLED.store(on, Ordering::Relaxed);
                 self.cfg.lock().unwrap().doh = on;
+            }
+            "https_upgrade" => {
+                let on = as_bool()?;
+                self.live.write().unwrap().https_upgrade = on;
+                self.cfg.lock().unwrap().https_upgrade = on;
+                self.cfg.lock().unwrap().save();
+                // A new PAC address and rules (all http:// through Geçit, or not).
+                if self.proxy_on.load(Ordering::Relaxed) {
+                    self.apply_system_proxy(true)?;
+                }
+                return Ok(());
             }
             "autostart" => system::set_autostart(as_bool()?).map_err(|e| e.to_string())?,
             "close_to_tray" => self.cfg.lock().unwrap().close_to_tray = as_bool()?,

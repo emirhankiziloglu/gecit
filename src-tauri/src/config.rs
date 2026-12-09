@@ -40,6 +40,8 @@ pub struct Config {
     pub system_proxy: bool,
     /// Look names up over DNS over HTTPS.
     pub doh: bool,
+    /// Fetch `http://` downloads over HTTPS (Türk Telekom slows plain HTTP).
+    pub https_upgrade: bool,
     pub domains: Vec<String>,
     /// "tr" or "en"; none: from Windows' language and region.
     pub language: Option<String>,
@@ -59,6 +61,7 @@ impl Default for Config {
             auto_strategy: true,
             system_proxy: true,
             doh: true,
+            https_upgrade: true,
             domains: DEFAULT_DOMAINS.iter().map(|d| d.to_string()).collect(),
             language: None,
             theme: "system".into(),
@@ -101,6 +104,7 @@ impl Config {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         self.domains.hash(&mut h);
+        self.https_upgrade.hash(&mut h);
         format!("http://127.0.0.1:{}/gecit.pac?v={:x}", self.port, h.finish() & 0xffff_ffff)
     }
 }

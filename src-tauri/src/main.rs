@@ -95,7 +95,8 @@ fn check(hosts: Vec<String>) {
 
 /// `--serve`: the proxy alone, until Ctrl+C.
 fn serve(port: u16, strategy: Strategy) {
-    let live = Arc::new(RwLock::new(engine::Live { port, strategy, domains: config::Config::load().domains }));
+    let cfg = config::Config::load();
+    let live = Arc::new(RwLock::new(engine::Live { port, strategy, domains: cfg.domains, https_upgrade: cfg.https_upgrade }));
     match engine::Engine::start(port, live, Arc::new(engine::Stats::default())) {
         Ok(e) => {
             println!("Geçit {}: SOCKS5 and HTTP proxy on {} ({}). Ctrl+C stops it.", env!("CARGO_PKG_VERSION"), e.addr, strategy.label());

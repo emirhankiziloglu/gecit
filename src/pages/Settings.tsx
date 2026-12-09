@@ -50,6 +50,15 @@ export default function Settings({ state, refresh }: PageProps) {
             checked={state.doh}
             onChange={(v) => set('doh', v)}
           />
+          <SwitchRow
+            title={t('HTTP indirmelerini HTTPS’e yükselt', 'Fetch HTTP downloads over HTTPS')}
+            description={t(
+              'Türk Telekom şifresiz HTTP indirmelerini çok yavaşlatıyor (ölçümde 0,3 MB/s; aynı dosya HTTPS ile 62 MB/s). Açıkken Geçit, http:// ile istenen dosyayı aynı sunucudan HTTPS ile çeker; sunucu desteklemiyorsa eskisi gibi HTTP ile alır. Windows proxy ayarı açıkken tüm http:// indirmeleri buna dahil olur.',
+              'Türk Telekom slows unencrypted HTTP downloads to a crawl (0.3 MB/s measured; the same file over HTTPS: 62 MB/s). When on, Geçit fetches files asked for over http:// from the same server over HTTPS, and falls back to HTTP when the server can’t. With Windows’ proxy setting on, every http:// download is included.',
+            )}
+            checked={state.https_upgrade}
+            onChange={(v) => set('https_upgrade', v)}
+          />
           <SettingRow
             title={t('Port', 'Port')}
             description={t('Geçit’in 127.0.0.1 üzerinde dinlediği port. Değiştirince Geçit yeniden başlar.', 'The port Geçit listens on at 127.0.0.1. Changing it restarts Geçit.')}

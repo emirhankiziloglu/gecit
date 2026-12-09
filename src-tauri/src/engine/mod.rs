@@ -8,6 +8,7 @@ pub mod doh;
 pub mod probe;
 pub mod proxy;
 pub mod tls;
+pub mod upgrade;
 
 use desync::Strategy;
 use std::io;
@@ -23,6 +24,8 @@ pub struct Live {
     pub strategy: Strategy,
     /// The sites the PAC file sends through Geçit.
     pub domains: Vec<String>,
+    /// Fetch `http://` downloads over HTTPS (see [`upgrade`]).
+    pub https_upgrade: bool,
 }
 
 /// One site's traffic through Geçit since it started.
@@ -32,6 +35,8 @@ pub struct HostStat {
     pub connections: u64,
     pub up: u64,
     pub down: u64,
+    /// Connections asked for over HTTP and fetched over HTTPS.
+    pub upgraded: u64,
     /// Milliseconds since the Unix epoch.
     pub last: u64,
 }
@@ -67,7 +72,7 @@ impl Stats {
         let mut hosts = self.hosts.lock().unwrap_or_else(|e| e.into_inner());
         let mut entry = match hosts.iter().position(|h| h.host == key) {
             Some(i) => hosts.remove(i),
-            None => HostStat { host: key, connections: 0, up: 0, down: 0, last: 0 },
+            None => HostStat { host: key, connections: 0, up: 0, down: 0, upgraded: 0, last: 0 },
         };
         entry.connections += 1;
         entry.last = now_ms();
@@ -85,6 +90,14 @@ impl Stats {
             h.up += up;
             h.down += down;
             h.last = now_ms();
+        }
+    }
+
+    /// A connection to `key` was fetched over HTTPS instead of HTTP.
+    pub fn note_upgrade(&self, key: &str) {
+        let mut hosts = self.hosts.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(h) = hosts.iter_mut().find(|h| h.host == key) {
+            h.upgraded += 1;
         }
     }
 
@@ -169,12 +182,24 @@ pub fn normalize_domain(line: &str) -> Option<String> {
 
 /// The PAC file: the listed sites (and their subdomains) through Geçit,
 /// straight to the site when Geçit isn't running, everything else direct.
-pub fn pac(port: u16, domains: &[String]) -> String {
+/// With `http_too`, every plain `http://` address goes through Geçit as well
+/// (to be fetched over HTTPS), except local ones.
+pub fn pac(port: u16, domains: &[String], http_too: bool) -> String {
     let list = domains.iter().map(|d| format!("\"{d}\"")).collect::<Vec<_>>().join(", ");
+    let http_rule = if http_too {
+        format!(
+            "\x20 if (url.substring(0, 5) === \"http:\" && !isPlainHostName(host) && !shExpMatch(host, \"*.local\") && !shExpMatch(host, \"localhost\")\n\
+             \x20     && !shExpMatch(host, \"127.*\") && !shExpMatch(host, \"10.*\") && !shExpMatch(host, \"192.168.*\") && !shExpMatch(host, \"172.1[6-9].*\")\n\
+             \x20     && !shExpMatch(host, \"172.2?.*\") && !shExpMatch(host, \"172.3[01].*\") && !shExpMatch(host, \"169.254.*\")) return \"PROXY 127.0.0.1:{port}; DIRECT\";\n"
+        )
+    } else {
+        String::new()
+    };
     format!(
         "// Geçit {}: only these sites go through 127.0.0.1:{port}; everything else goes directly.\n\
          function FindProxyForURL(url, host) {{\n\
          \x20 host = host.toLowerCase();\n\
+         {http_rule}\
          \x20 var sites = [{list}];\n\
          \x20 for (var i = 0; i < sites.length; i++) {{\n\
          \x20   if (host === sites[i] || dnsDomainIs(host, \".\" + sites[i])) return \"PROXY 127.0.0.1:{port}; DIRECT\";\n\
@@ -202,9 +227,13 @@ mod tests {
 
     #[test]
     fn pac_lists_the_sites() {
-        let p = pac(10801, &["discord.com".into(), "discord.gg".into()]);
+        let p = pac(10801, &["discord.com".into(), "discord.gg".into()], false);
         assert!(p.contains("\"discord.com\", \"discord.gg\""));
         assert!(p.contains("PROXY 127.0.0.1:10801; DIRECT"));
         assert!(p.contains("function FindProxyForURL"));
+        assert!(!p.contains("url.substring"));
+        let p = pac(10801, &[], true);
+        assert!(p.contains("url.substring(0, 5) === \"http:\""));
+        assert!(p.contains("192.168.*"));
     }
 }
