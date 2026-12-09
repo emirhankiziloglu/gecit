@@ -61,6 +61,9 @@ export function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T>
   return invoke<T>(cmd, args);
 }
 
+/** The maker's site, shown in the sidebar and in Settings. */
+export const AUTHOR_URL = 'https://emirhankiziloglu.com';
+
 export const api = {
   state: () => call<GecitState>('get_state'),
   start: () => call<void>('start'),
@@ -72,6 +75,7 @@ export const api = {
   restoreProxy: () => call<void>('restore_proxy'),
   openLogs: () => call<void>('open_logs'),
   openUrl: (url: string) => call<void>('open_url', { url }),
+  setTitleBar: (dark: boolean) => call<void>('set_title_bar', { dark }),
   quit: () => call<void>('quit'),
 };
 
@@ -99,7 +103,7 @@ export function useGecit(ms = 1000) {
 
 const now = Date.now();
 const mockState: GecitState = {
-  version: '0.2.0',
+  version: '0.2.1',
   running: true,
   port: 10801,
   error: null,

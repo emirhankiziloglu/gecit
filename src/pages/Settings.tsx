@@ -1,6 +1,6 @@
-import { Box, Button, Link, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { Button, Stack, TextField, ToggleButton, ToggleButtonGroup } from '@mui/material';
 import { useEffect, useState } from 'react';
-import { api } from '../api';
+import { api, AUTHOR_URL } from '../api';
 import type { PageProps } from '../App';
 import { useNotify } from '../App';
 import { useT } from '../i18n';
@@ -160,14 +160,23 @@ export default function Settings({ state, refresh }: PageProps) {
           />
         </Section>
 
-        <Box sx={{ px: 0.5 }}>
-          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-            Geçit {state.version} · MIT ·{' '}
-            <Link component="button" onClick={() => api.openUrl(REPO)} sx={{ verticalAlign: 'baseline' }}>
-              github.com/emirhankiziloglu/gecit
-            </Link>
-          </Typography>
-        </Box>
+        <Section title={t('Hakkında', 'About')}>
+          <SettingRow
+            title={`Geçit ${state.version}`}
+            description={t('Emirhan Kızıloğlu tarafından yapıldı. Açık kaynak, MIT lisansı.', 'Made by Emirhan Kızıloğlu. Open source, MIT license.')}
+            last
+            control={
+              <Stack direction="row" sx={{ gap: 1 }}>
+                <Button variant="outlined" onClick={() => api.openUrl(AUTHOR_URL)}>
+                  emirhankiziloglu.com
+                </Button>
+                <Button variant="outlined" onClick={() => api.openUrl(REPO)}>
+                  GitHub
+                </Button>
+              </Stack>
+            }
+          />
+        </Section>
       </Stack>
     </>
   );

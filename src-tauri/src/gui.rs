@@ -95,6 +95,17 @@ fn open_url(url: String) -> Result<(), String> {
     Ok(())
 }
 
+/// The title bar and the window's background follow the page's theme.
+#[tauri::command]
+fn set_title_bar(window: tauri::WebviewWindow, dark: bool) {
+    #[cfg(windows)]
+    if let Ok(hwnd) = window.hwnd() {
+        crate::system::tint_title_bar(hwnd.0 as _, dark);
+    }
+    let color = if dark { tauri::window::Color(12, 12, 14, 255) } else { tauri::window::Color(250, 250, 250, 255) };
+    let _ = window.set_background_color(Some(color));
+}
+
 #[tauri::command]
 fn quit(app: AppHandle) {
     app.exit(0);
@@ -106,7 +117,7 @@ pub fn run(minimized: bool) {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_window(app)))
         .manage(core.clone())
-        .invoke_handler(tauri::generate_handler![get_state, start, stop, set_setting, run_probe, get_discord, restart_discord, restore_proxy, open_logs, open_url, quit])
+        .invoke_handler(tauri::generate_handler![get_state, start, stop, set_setting, run_probe, get_discord, restart_discord, restore_proxy, open_logs, open_url, set_title_bar, quit])
         .setup(move |app| {
             let show = MenuItem::with_id(app, "show", t("Geçit'i aç", "Open Geçit"), true, None::<&str>)?;
             let toggle = MenuItem::with_id(app, "toggle", t("Durdur", "Stop"), true, None::<&str>)?;

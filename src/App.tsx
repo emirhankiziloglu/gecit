@@ -3,10 +3,10 @@ import PublicRounded from '@mui/icons-material/PublicRounded';
 import SettingsRounded from '@mui/icons-material/SettingsRounded';
 import SpaceDashboardRounded from '@mui/icons-material/SpaceDashboardRounded';
 import TuneRounded from '@mui/icons-material/TuneRounded';
-import { Alert, Box, CircularProgress, List, ListItemButton, Snackbar, Stack, Typography } from '@mui/material';
+import { Alert, Box, CircularProgress, Link, List, ListItemButton, Snackbar, Stack, Typography } from '@mui/material';
 import { useColorScheme } from '@mui/material/styles';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { inTauri, useGecit, type GecitState } from './api';
+import { api, AUTHOR_URL, inTauri, useGecit, type GecitState } from './api';
 import { LangContext, useT } from './i18n';
 import { IconBox, Logo, StatusBadge } from './kit';
 import Apps from './pages/Apps';
@@ -84,6 +84,19 @@ function Sidebar({ page, go, state }: { page: Page; go: (p: Page) => void; state
         <Typography variant="caption" component="div" sx={{ color: 'text.secondary', mt: 1 }} className="tabular-nums">
           127.0.0.1:{state.port} · v{state.version}
         </Typography>
+        <Box sx={{ mt: 1.5, pt: 1.5, borderTop: '1px solid', borderColor: 'line.main' }}>
+          <Typography variant="caption" component="div" sx={{ color: 'text.secondary' }}>
+            {t('Yapımcı', 'Made by')}
+          </Typography>
+          <Link
+            component="button"
+            onClick={() => api.openUrl(AUTHOR_URL)}
+            sx={{ fontSize: 13, fontWeight: 600, color: 'text.primary', textAlign: 'left' }}
+            aria-label={t('Yapımcının sitesi: emirhankiziloglu.com', 'The maker’s site: emirhankiziloglu.com')}
+          >
+            emirhankiziloglu.com
+          </Link>
+        </Box>
       </Box>
     </Box>
   );
@@ -93,20 +106,20 @@ export default function App() {
   const { state, failed, refresh } = useGecit(1000);
   const [page, setPage] = useState<Page>('dashboard');
   const [toast, setToast] = useState<{ message: string; tone: 'info' | 'error'; key: number } | null>(null);
-  const { setMode } = useColorScheme();
+  const { setMode, mode, systemMode } = useColorScheme();
   const notify = useCallback<Notify>((message, tone = 'info') => setToast({ message, tone, key: Date.now() }), []);
 
-  // The theme the setting asks for, in the page and on Windows' title bar.
+  // The theme the setting asks for, in the page.
   const themeSetting = state?.theme;
   useEffect(() => {
-    if (!themeSetting) return;
-    setMode(themeSetting);
-    if (inTauri) {
-      void import('@tauri-apps/api/window').then(({ getCurrentWindow }) =>
-        getCurrentWindow().setTheme(themeSetting === 'system' ? null : themeSetting).catch(() => {}),
-      );
-    }
+    if (themeSetting) setMode(themeSetting);
   }, [themeSetting, setMode]);
+
+  // Windows' own title bar, coloured like the page (light or dark as shown).
+  const resolved = mode === 'system' ? systemMode : mode;
+  useEffect(() => {
+    if (inTauri && resolved) void api.setTitleBar(resolved === 'dark').catch(() => {});
+  }, [resolved]);
 
   if (!state) {
     return (

@@ -166,6 +166,26 @@ mod imp {
         Ok(())
     }
 
+    // ---- The title bar ----
+
+    /// Windows' own title bar (its minimize, maximize and close buttons and
+    /// Snap layouts stay Windows'), coloured like Geçit's window: the frame
+    /// colour behind the sidebar, and its text. Windows 11 draws the colours;
+    /// Windows 10 keeps its own and only takes the dark mode.
+    pub fn tint_title_bar(hwnd: *mut core::ffi::c_void, dark: bool) {
+        use windows_sys::Win32::Graphics::Dwm::*;
+        // COLORREF is 0x00BBGGRR.
+        let (caption, text): (u32, u32) = if dark { (0x000E_0C0C, 0x00FA_FAFA) } else { (0x00FA_FAFA, 0x001B_1818) };
+        let dark_mode: i32 = dark.into();
+        let set = |attribute: DWMWINDOWATTRIBUTE, value: *const core::ffi::c_void| unsafe {
+            DwmSetWindowAttribute(hwnd, attribute as u32, value, 4);
+        };
+        set(DWMWA_USE_IMMERSIVE_DARK_MODE, &dark_mode as *const i32 as _);
+        set(DWMWA_CAPTION_COLOR, &caption as *const u32 as _);
+        set(DWMWA_TEXT_COLOR, &text as *const u32 as _);
+        set(DWMWA_BORDER_COLOR, &caption as *const u32 as _);
+    }
+
     // ---- Start with Windows ----
 
     const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -227,6 +247,7 @@ mod imp {
     pub fn autostart() -> bool {
         false
     }
+    pub fn tint_title_bar(_: *mut core::ffi::c_void, _: bool) {}
     pub fn set_autostart(_: bool) -> io::Result<()> {
         Err(unsupported())
     }

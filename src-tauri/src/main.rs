@@ -24,6 +24,8 @@ USAGE:
   gecit --restore-proxy       put Windows' proxy setting back (after a crash)
 
 STRATEGIES: tlsrec-sni (default), tlsrec-sni-one-segment, tlsrec-multi, tcp-sni, none
+
+Made by Emirhan Kızıloğlu — https://emirhankiziloglu.com
 ";
 
 fn main() {

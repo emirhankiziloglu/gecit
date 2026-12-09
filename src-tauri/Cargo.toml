@@ -1,6 +1,6 @@
 [package]
 name = "gecit"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 license = "MIT"
 description = "Geçit: DPI bypass for Discord and other blocked sites in Turkey, in one small Rust program. No services, drivers or administrator rights."
@@ -26,6 +26,7 @@ winreg = "0.52"
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_Globalization",
+    "Win32_Graphics_Dwm",
     "Win32_Networking_WinInet",
     "Win32_System_Console",
 ] }

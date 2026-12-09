@@ -74,7 +74,15 @@ pub fn dir() -> Option<PathBuf> {
 
 impl Config {
     pub fn load() -> Config {
-        dir().and_then(|d| std::fs::read_to_string(d.join("config.json")).ok()).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+        let Some(text) = dir().and_then(|d| std::fs::read_to_string(d.join("config.json")).ok()) else { return Config::default() };
+        // A file saved by Notepad or PowerShell may start with a byte-order mark.
+        match serde_json::from_str(text.trim_start_matches('\u{feff}')) {
+            Ok(c) => c,
+            Err(e) => {
+                log::warn!("config.json unreadable ({e}); using the defaults");
+                Config::default()
+            }
+        }
     }
 
     pub fn save(&self) {

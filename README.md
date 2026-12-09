@@ -9,6 +9,8 @@ Servis yok, sürücü yok, DLL enjeksiyonu yok, yönetici izni yok.
 
 [İndir](https://github.com/emirhankiziloglu/gecit/releases/latest) · [Nasıl çalışır](#nasıl-çalışır) · [SSS](#sss) · [English](#english)
 
+Yapımcı: **[Emirhan Kızıloğlu](https://emirhankiziloglu.com)** · [emirhankiziloglu.com](https://emirhankiziloglu.com)
+
 <img src="docs/screenshot.png" width="820" alt="Geçit penceresi: Panel">
 
 </div>
@@ -148,7 +150,7 @@ entegrasyonu Rust (`src-tauri/src/`). Pencere Windows 10/11'de yerleşik WebView
 getirdiği için), [zapret](https://github.com/bol-van/zapret), [GoodbyeDPI](https://github.com/ValdikSS/GoodbyeDPI).
 Geçit bu projelerden kod içermez.
 
-Lisans: [MIT](LICENSE).
+Yapımcı: [Emirhan Kızıloğlu](https://emirhankiziloglu.com) · Lisans: [MIT](LICENSE).
 
 ---
 
@@ -172,3 +174,5 @@ small Rust program: no services, drivers, DLL injection or administrator rights.
 - `gecit --check`, `gecit --serve`, `gecit --restore-proxy` for the command line.
 
 Voice audio (UDP) goes directly, and blocks on Discord's IP addresses can't be bypassed this way.
+
+Made by [Emirhan Kızıloğlu](https://emirhankiziloglu.com) · MIT license.
