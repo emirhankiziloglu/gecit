@@ -1,0 +1,96 @@
+import VpnLockRounded from '@mui/icons-material/VpnLockRounded';
+import { Box, Button, Card, CardContent, CircularProgress, Stack, Typography } from '@mui/material';
+import { useCallback, useEffect, useState } from 'react';
+import { api, type Warp } from './api';
+import { useNotify } from './App';
+import { useT } from './i18n';
+import { IconBox, StatusBadge } from './kit';
+
+/** Cloudflare WARP, the whole PC's traffic in an encrypted tunnel: for
+ * programs that ignore Windows' proxy setting (game launchers), voice chat,
+ * and throttled downloads. Geçit drives the WARP client already installed. */
+export default function WarpCard() {
+  const t = useT();
+  const notify = useNotify();
+  const [warp, setWarp] = useState<Warp | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      setWarp(await api.warp());
+    } catch {
+      setWarp(null);
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+    const id = window.setInterval(load, 4000);
+    return () => window.clearInterval(id);
+  }, [load]);
+
+  const toggle = async () => {
+    if (!warp) return;
+    setBusy(true);
+    try {
+      const w = await api.setWarp(!warp.connected);
+      setWarp(w);
+      notify(w.connected ? t('WARP bağlandı: tüm trafik şifreli', 'WARP connected: all traffic is encrypted') : t('WARP bağlantısı kesildi', 'WARP disconnected'));
+    } catch (e) {
+      notify(String(e), 'error');
+    }
+    setBusy(false);
+  };
+
+  const connecting = warp?.state.toLowerCase() === 'connecting';
+  return (
+    <Card sx={{ mb: 3 }}>
+      <CardContent>
+        <Stack direction="row" sx={{ alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
+          <IconBox>
+            <VpnLockRounded />
+          </IconBox>
+          <Box sx={{ flex: 1, minWidth: 240 }}>
+            <Stack direction="row" sx={{ alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+              <Typography variant="h6">WARP</Typography>
+              {warp === null ? null : !warp.installed ? (
+                <StatusBadge status="neutral">{t('Kurulu değil', 'Not installed')}</StatusBadge>
+              ) : warp.connected ? (
+                <StatusBadge status="success">{t('Bağlı', 'Connected')}</StatusBadge>
+              ) : connecting ? (
+                <StatusBadge status="pending">{t('Bağlanıyor', 'Connecting')}</StatusBadge>
+              ) : (
+                <StatusBadge status="neutral">{t('Bağlı değil', 'Not connected')}</StatusBadge>
+              )}
+            </Stack>
+            <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.25 }}>
+              {warp && !warp.installed
+                ? t(
+                    'Cloudflare’in ücretsiz WARP uygulaması bilgisayarın tüm trafiğini şifreli bir tünelden geçirir. Kurarsan Geçit buradan tek tıkla açıp kapatır.',
+                    'Cloudflare’s free WARP app sends all of your PC’s traffic through an encrypted tunnel. Install it and Geçit turns it on and off from here.',
+                  )
+                : t(
+                    'Tüm trafiği Cloudflare üzerinden şifreli geçirir. Windows proxy ayarına uymayan programlar (oyun başlatıcıları gibi), sesli sohbet ve servis sağlayıcının yavaşlattığı indirmeler için.',
+                    'Sends all traffic through Cloudflare, encrypted. For programs that ignore Windows’ proxy setting (like game launchers), voice chat, and downloads your ISP slows down.',
+                  )}
+            </Typography>
+          </Box>
+          {warp && !warp.installed ? (
+            <Button variant="outlined" onClick={() => api.openUrl('https://one.one.one.one/')}>
+              {t('WARP’ı indir', 'Get WARP')}
+            </Button>
+          ) : (
+            <Button
+              variant="outlined"
+              onClick={toggle}
+              disabled={!warp || busy}
+              startIcon={busy ? <CircularProgress size={14} color="inherit" /> : undefined}
+              sx={{ minWidth: 150 }}
+            >
+              {warp?.connected ? t('Bağlantıyı kes', 'Disconnect') : t('Bağlan', 'Connect')}
+            </Button>
+          )}
+        </Stack>
+      </CardContent>
+    </Card>
+  );
+}

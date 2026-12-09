@@ -37,6 +37,7 @@ Geçit aynı işi tek bir exe ile yapıyor:
 | Arka planda | Windows servisi | Bildirim alanı simgesi (Başlat/Durdur/Çık) |
 | Çalışıp çalışmadığını görmek | Yok | API, gateway ve CDN için tek tek "Erişilebilir · 58 ms" |
 | Yavaşlatılan HTTP indirmeleri | Yalnızca WireSock/WARP tüneliyle | HTTP → HTTPS yükseltme: ölçümde 0,3 MB/s → 71 MB/s |
+| Proxy'ye uymayan programlar, sesli sohbet | WireSock kurulumu | Panel'den tek tıkla Cloudflare WARP |
 
 ## Kullanım
 
@@ -136,6 +137,20 @@ ayarına uymayan programlar (bazı oyun başlatıcıları gibi) bundan yararlana
 SOCKS5 proxy olarak elle verebilirsin. Panel'deki listede yükseltilen siteler "HTTPS'e yükseltildi"
 etiketiyle görünür. **Ayarlar → HTTP indirmelerini HTTPS'e yükselt** ile kapatılabilir.
 
+## WARP: tüm trafik şifreli
+
+Bazı programlar (oyun başlatıcıları gibi) Windows proxy ayarına hiç bakmaz; sesli sohbetin sesi (UDP) de
+proxy'den geçmez. Bunlar için Geçit, bilgisayarında kurulu Cloudflare WARP uygulamasını kullanır:
+Panel'deki **WARP** kartından ya da bildirim alanı simgesinin menüsünden tek tıkla bağlanır ve kesilir.
+Sürücü kurmaz, yönetici izni istemez; tüneli Cloudflare'in kendi uygulaması kurar. WARP kurulu değilse
+kart indirme bağlantısını gösterir ([one.one.one.one](https://one.one.one.one/), ücretsiz).
+
+Aralık 2026'da aynı hatta, bir oyun başlatıcısının Windows proxy ayarını kullanmayan indirmesi WARP
+kapalıyken 5,5 MB/s, WARP açıkken ~104 MB/s indirdi. dl.google.com'dan şifresiz HTTP indirmesi 0,29
+MB/s'den 25,7 MB/s'ye çıktı.
+
+Komut satırından: `gecit --warp on`, `gecit --warp off`, `gecit --warp status`.
+
 ## SSS
 
 **Sesli sohbet çalışıyor mu?** Ses bağlantısının kurulumu (WebSocket) Geçit'ten geçer. Ses akışı UDP
@@ -197,7 +212,11 @@ small Rust program: no services, drivers, DLL injection or administrator rights.
 - HTTP → HTTPS upgrade: Türk Telekom throttles plain HTTP downloads (0.31 MB/s measured, 62 MB/s for the
   same file over HTTPS). Geçit fetches `http://` downloads from the same server over HTTPS (71 MB/s through
   Geçit), falling back to HTTP when the server can't.
-- `gecit --check`, `gecit --serve`, `gecit --restore-proxy` for the command line.
+- WARP: connects and disconnects the installed Cloudflare WARP client from the dashboard or the tray
+  menu, for programs that ignore Windows' proxy setting and for voice chat (a game launcher went from
+  5.5 MB/s to ~104 MB/s on the same line).
+- `gecit --check`, `gecit --serve`, `gecit --restore-proxy`, `gecit --warp on|off|status` for the
+  command line.
 
 Voice audio (UDP) goes directly, and blocks on Discord's IP addresses can't be bypassed this way.
 

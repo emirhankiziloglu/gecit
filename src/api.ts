@@ -49,6 +49,13 @@ export interface GecitState {
   };
 }
 
+export interface Warp {
+  installed: boolean;
+  connected: boolean;
+  state: string;
+  reason: string | null;
+}
+
 export interface DiscordInstall {
   name: string;
   path: string;
@@ -79,6 +86,8 @@ export const api = {
   openLogs: () => call<void>('open_logs'),
   openUrl: (url: string) => call<void>('open_url', { url }),
   setTitleBar: (dark: boolean) => call<void>('set_title_bar', { dark }),
+  warp: () => call<Warp>('get_warp'),
+  setWarp: (on: boolean) => call<Warp>('set_warp', { on }),
   quit: () => call<void>('quit'),
 };
 
@@ -106,7 +115,7 @@ export function useGecit(ms = 1000) {
 
 const now = Date.now();
 const mockState: GecitState = {
-  version: '0.3.0',
+  version: '0.4.0',
   running: true,
   port: 10801,
   error: null,
@@ -170,6 +179,8 @@ async function mock<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
       (mockState as unknown as Record<string, unknown>)[key] = value;
       break;
     }
+    case 'get_warp':
+      return { installed: true, connected: false, state: 'Disconnected', reason: 'Manual Disconnection' } as T;
     case 'get_discord':
       return [{ name: 'Discord', path: 'C:\\Users\\you\\AppData\\Local\\Discord', running: true, drover: false }] as T;
   }

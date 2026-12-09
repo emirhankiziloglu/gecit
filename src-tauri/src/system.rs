@@ -166,6 +166,56 @@ mod imp {
         Ok(())
     }
 
+    // ---- Cloudflare WARP ----
+
+    /// What Cloudflare's WARP client (1.1.1.1) says about itself.
+    #[derive(Clone, Debug, Default, serde::Serialize)]
+    pub struct Warp {
+        /// warp-cli is there.
+        pub installed: bool,
+        pub connected: bool,
+        /// warp-cli's own words: "Connected", "Disconnected", "Connecting"…
+        pub state: String,
+        /// Why, when it says ("Manual Disconnection", a network problem…).
+        pub reason: Option<String>,
+    }
+
+    fn warp_cli() -> Option<PathBuf> {
+        let base = std::env::var_os("ProgramFiles").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Program Files"));
+        Some(base.join("Cloudflare").join("Cloudflare WARP").join("warp-cli.exe")).filter(|p| p.is_file())
+    }
+
+    fn run_warp(args: &[&str]) -> io::Result<String> {
+        let cli = warp_cli().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Cloudflare WARP isn't installed"))?;
+        let out = hidden(std::process::Command::new(cli).args(args)).output()?;
+        let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        if out.status.success() {
+            Ok(text)
+        } else {
+            Err(io::Error::other(text.trim().to_string()))
+        }
+    }
+
+    pub fn warp_status() -> Warp {
+        if warp_cli().is_none() {
+            return Warp::default();
+        }
+        match run_warp(&["status"]) {
+            Ok(text) => {
+                let field = |name: &str| text.lines().find_map(|l| l.trim().strip_prefix(name).map(|v| v.trim().to_string()));
+                let state = field("Status update:").unwrap_or_else(|| text.trim().to_string());
+                Warp { installed: true, connected: state.eq_ignore_ascii_case("connected"), reason: field("Reason:"), state }
+            }
+            Err(e) => Warp { installed: true, connected: false, state: e.to_string(), reason: None },
+        }
+    }
+
+    /// Connect (true) or disconnect WARP: the whole PC's traffic through
+    /// Cloudflare, encrypted, or not.
+    pub fn set_warp(on: bool) -> io::Result<()> {
+        run_warp(&[if on { "connect" } else { "disconnect" }]).map(|_| ())
+    }
+
     // ---- The title bar ----
 
     /// Windows' own title bar (its minimize, maximize and close buttons and
@@ -248,6 +298,19 @@ mod imp {
         false
     }
     pub fn tint_title_bar(_: *mut core::ffi::c_void, _: bool) {}
+    #[derive(Clone, Debug, Default, serde::Serialize)]
+    pub struct Warp {
+        pub installed: bool,
+        pub connected: bool,
+        pub state: String,
+        pub reason: Option<String>,
+    }
+    pub fn warp_status() -> Warp {
+        Warp::default()
+    }
+    pub fn set_warp(_: bool) -> io::Result<()> {
+        Err(unsupported())
+    }
     pub fn set_autostart(_: bool) -> io::Result<()> {
         Err(unsupported())
     }

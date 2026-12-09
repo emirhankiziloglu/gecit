@@ -26,6 +26,7 @@ import type { PageProps } from '../App';
 import { useNotify } from '../App';
 import { formatAgo, formatBytes, formatNumber, strategyText, useLang, useT } from '../i18n';
 import { Metric, PageHeader, Section, StatusBadge } from '../kit';
+import WarpCard from '../WarpCard';
 
 const HOST_NAMES: Record<string, { tr: string; en: string }> = {
   'discord.com': { tr: 'Discord API ve web', en: 'Discord API and web' },
@@ -217,6 +218,8 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
           </Section>
         </Grid>
       </Grid>
+
+      <WarpCard />
 
       <Stack direction="row" sx={{ gap: 3, mb: 3 }}>
         <Metric

@@ -367,6 +367,23 @@ impl Core {
             .collect()
     }
 
+    pub fn warp(&self) -> system::Warp {
+        system::warp_status()
+    }
+
+    pub fn set_warp(&self, on: bool) -> Result<system::Warp, String> {
+        system::set_warp(on).map_err(|e| e.to_string())?;
+        // warp-cli returns once asked; the tunnel takes a moment to come up.
+        for _ in 0..20 {
+            let w = system::warp_status();
+            if w.connected == on || (!on && !w.state.eq_ignore_ascii_case("connecting")) {
+                return Ok(w);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+        Ok(system::warp_status())
+    }
+
     pub fn restart_discord(&self, name: &str) -> Result<(), String> {
         let port = self.engine.lock().unwrap().as_ref().map(|e| e.addr.port()).ok_or("Geçit isn't running")?;
         let d = system::discord_installs().into_iter().find(|d| d.name == name).ok_or("not installed")?;

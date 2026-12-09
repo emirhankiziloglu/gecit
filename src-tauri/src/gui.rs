@@ -12,6 +12,7 @@ type CoreState<'a> = tauri::State<'a, Arc<Core>>;
 /// The tray menu's Start/Stop item, relabelled as the state changes.
 struct Tray {
     toggle: MenuItem<Wry>,
+    warp: MenuItem<Wry>,
     icon: tauri::tray::TrayIcon<Wry>,
 }
 
@@ -19,6 +20,9 @@ fn refresh_tray(app: &AppHandle) {
     let (Some(core), Some(tray)) = (app.try_state::<Arc<Core>>(), app.try_state::<Tray>()) else { return };
     let running = core.running();
     let _ = tray.toggle.set_text(if running { t("Durdur", "Stop") } else { t("Başlat", "Start") });
+    let warp = crate::system::warp_status();
+    let _ = tray.warp.set_enabled(warp.installed);
+    let _ = tray.warp.set_text(if warp.connected { t("WARP'ı kes", "Disconnect WARP") } else { t("WARP'a bağlan", "Connect WARP") });
     let _ = tray.icon.set_tooltip(Some(if running { t("Geçit — çalışıyor", "Geçit — running") } else { t("Geçit — durduruldu", "Geçit — stopped") }));
 }
 
@@ -66,6 +70,20 @@ fn get_discord(core: CoreState) -> Vec<DiscordView> {
 #[tauri::command]
 fn restart_discord(core: CoreState, name: String) -> Result<(), String> {
     core.restart_discord(&name)
+}
+
+#[tauri::command]
+async fn get_warp(core: CoreState<'_>) -> Result<crate::system::Warp, String> {
+    let core = core.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || core.warp()).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn set_warp(app: AppHandle, core: CoreState<'_>, on: bool) -> Result<crate::system::Warp, String> {
+    let core = core.inner().clone();
+    let r = tauri::async_runtime::spawn_blocking(move || core.set_warp(on)).await.map_err(|e| e.to_string())?;
+    refresh_tray(&app);
+    r
 }
 
 #[tauri::command]
@@ -117,13 +135,14 @@ pub fn run(minimized: bool) {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_window(app)))
         .manage(core.clone())
-        .invoke_handler(tauri::generate_handler![get_state, start, stop, set_setting, run_probe, get_discord, restart_discord, restore_proxy, open_logs, open_url, set_title_bar, quit])
+        .invoke_handler(tauri::generate_handler![get_state, start, stop, set_setting, run_probe, get_discord, restart_discord, restore_proxy, open_logs, open_url, set_title_bar, get_warp, set_warp, quit])
         .setup(move |app| {
             let show = MenuItem::with_id(app, "show", t("Geçit'i aç", "Open Geçit"), true, None::<&str>)?;
             let toggle = MenuItem::with_id(app, "toggle", t("Durdur", "Stop"), true, None::<&str>)?;
+            let warp = MenuItem::with_id(app, "warp", t("WARP'a bağlan", "Connect WARP"), true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", t("Çıkış", "Quit"), true, None::<&str>)?;
             let sep = PredefinedMenuItem::separator(app)?;
-            let menu = Menu::with_items(app, &[&show, &toggle, &sep, &quit])?;
+            let menu = Menu::with_items(app, &[&show, &toggle, &warp, &sep, &quit])?;
             let mut builder = TrayIconBuilder::with_id("gecit").menu(&menu).show_menu_on_left_click(false).tooltip("Geçit");
             if let Some(icon) = app.default_window_icon() {
                 builder = builder.icon(icon.clone());
@@ -141,6 +160,18 @@ pub fn run(minimized: bool) {
                         }
                         refresh_tray(app);
                     }
+                    "warp" => {
+                        let app = app.clone();
+                        std::thread::spawn(move || {
+                            if let Some(core) = app.try_state::<Arc<Core>>() {
+                                let on = !crate::system::warp_status().connected;
+                                if let Err(e) = core.set_warp(on) {
+                                    log::warn!("WARP: {e}");
+                                }
+                            }
+                            refresh_tray(&app);
+                        });
+                    }
                     "quit" => app.exit(0),
                     _ => {}
                 })
@@ -150,7 +181,7 @@ pub fn run(minimized: bool) {
                     }
                 })
                 .build(app)?;
-            app.manage(Tray { toggle, icon });
+            app.manage(Tray { toggle, warp, icon });
 
             let core = app.state::<Arc<Core>>();
             let _ = core.start();

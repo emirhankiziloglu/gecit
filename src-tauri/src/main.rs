@@ -22,6 +22,7 @@ USAGE:
   gecit --serve [--port N] [--strategy NAME]
                               run only the proxy (SOCKS5 + HTTP on 127.0.0.1), no window
   gecit --restore-proxy       put Windows' proxy setting back (after a crash)
+  gecit --warp on|off|status  connect or disconnect Cloudflare WARP (the installed client)
 
 STRATEGIES: tlsrec-sni (default), tlsrec-sni-one-segment, tlsrec-multi, tcp-sni, none
 
@@ -33,13 +34,37 @@ fn main() {
     let has = |flag: &str| args.iter().any(|a| a == flag);
     let value = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
 
-    if has("--help") || has("-h") || has("--check") || has("--serve") || has("--restore-proxy") {
+    if has("--help") || has("-h") || has("--check") || has("--serve") || has("--restore-proxy") || has("--warp") {
         attach_console();
         init_log(true);
         if has("--help") || has("-h") {
             print!("{HELP}");
         } else if has("--check") {
             check(args.iter().skip_while(|a| *a != "--check").skip(1).filter(|a| !a.starts_with("--")).cloned().collect());
+        } else if has("--warp") {
+            let w = match value("--warp").as_deref() {
+                Some("on") => system::set_warp(true).map(|_| ()),
+                Some("off") => system::set_warp(false).map(|_| ()),
+                _ => Ok(()),
+            };
+            if let Err(e) = w {
+                eprintln!("WARP: {e}");
+            }
+            // The tunnel takes a moment to come up or down.
+            let want = value("--warp");
+            let mut status = system::warp_status();
+            for _ in 0..20 {
+                if want.as_deref() == Some("on") && status.connected || want.as_deref() == Some("off") && !status.connected || !matches!(want.as_deref(), Some("on" | "off")) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                status = system::warp_status();
+            }
+            if status.installed {
+                println!("WARP: {}{}", status.state, status.reason.map(|r| format!(" ({r})")).unwrap_or_default());
+            } else {
+                println!("Cloudflare WARP isn't installed: https://one.one.one.one/");
+            }
         } else if has("--restore-proxy") {
             let cfg = config::Config::load();
             match system::stop_using_script(cfg.previous_proxy.as_ref()) {
