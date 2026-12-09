@@ -43,6 +43,10 @@ pub struct Config {
     pub domains: Vec<String>,
     /// "tr" or "en"; none: from Windows' language and region.
     pub language: Option<String>,
+    /// "system", "light" or "dark".
+    pub theme: String,
+    /// Closing the window keeps Geçit running in the notification area.
+    pub close_to_tray: bool,
     /// Windows' proxy setting before Geçit changed it (put back on exit).
     pub previous_proxy: Option<ProxySetting>,
 }
@@ -57,6 +61,8 @@ impl Default for Config {
             doh: true,
             domains: DEFAULT_DOMAINS.iter().map(|d| d.to_string()).collect(),
             language: None,
+            theme: "system".into(),
+            close_to_tray: true,
             previous_proxy: None,
         }
     }

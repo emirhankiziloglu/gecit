@@ -1,6 +1,6 @@
 name: Release
 
-# Push a tag like v0.1.0: GitHub Actions builds gecit.exe and publishes it,
+# Push a tag like v0.2.0: GitHub Actions builds gecit.exe and publishes it,
 # with its SHA-256, as that version's release.
 on:
   push:
@@ -14,21 +14,29 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
       - run: cargo test --release
-      - run: cargo build --release
+        working-directory: src-tauri
+      - run: npx tauri build --no-bundle
       - name: Package
         shell: pwsh
         run: |
-          New-Item -ItemType Directory dist | Out-Null
-          Copy-Item target/release/gecit.exe dist/gecit.exe
-          $hash = (Get-FileHash -Algorithm SHA256 dist/gecit.exe).Hash.ToLower()
-          [IO.File]::WriteAllText("$PWD/dist/gecit.exe.sha256", "$hash  gecit.exe`n")
+          New-Item -ItemType Directory dist-release | Out-Null
+          Copy-Item src-tauri/target/release/gecit.exe dist-release/gecit.exe
+          $hash = (Get-FileHash -Algorithm SHA256 dist-release/gecit.exe).Hash.ToLower()
+          [IO.File]::WriteAllText("$PWD/dist-release/gecit.exe.sha256", "$hash  gecit.exe`n")
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          gh release create "${{ github.ref_name }}" dist/gecit.exe dist/gecit.exe.sha256 `
+          gh release create "${{ github.ref_name }}" dist-release/gecit.exe dist-release/gecit.exe.sha256 `
             --title "Geçit ${{ github.ref_name }}" --generate-notes

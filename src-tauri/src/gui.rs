@@ -1,0 +1,174 @@
+//! The window (Material UI, in WebView2) and the notification-area icon.
+
+use crate::service::{Core, DiscordView, State};
+use crate::lang::t;
+use std::sync::Arc;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Manager, RunEvent, WindowEvent, Wry};
+
+type CoreState<'a> = tauri::State<'a, Arc<Core>>;
+
+/// The tray menu's Start/Stop item, relabelled as the state changes.
+struct Tray {
+    toggle: MenuItem<Wry>,
+    icon: tauri::tray::TrayIcon<Wry>,
+}
+
+fn refresh_tray(app: &AppHandle) {
+    let (Some(core), Some(tray)) = (app.try_state::<Arc<Core>>(), app.try_state::<Tray>()) else { return };
+    let running = core.running();
+    let _ = tray.toggle.set_text(if running { t("Durdur", "Stop") } else { t("Başlat", "Start") });
+    let _ = tray.icon.set_tooltip(Some(if running { t("Geçit — çalışıyor", "Geçit — running") } else { t("Geçit — durduruldu", "Geçit — stopped") }));
+}
+
+fn show_window(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+#[tauri::command]
+fn get_state(core: CoreState) -> State {
+    core.state()
+}
+
+#[tauri::command]
+fn start(app: AppHandle, core: CoreState) -> Result<(), String> {
+    let r = core.start();
+    refresh_tray(&app);
+    r
+}
+
+#[tauri::command]
+fn stop(app: AppHandle, core: CoreState) {
+    core.stop();
+    refresh_tray(&app);
+}
+
+#[tauri::command]
+fn set_setting(core: CoreState, key: String, value: serde_json::Value) -> Result<(), String> {
+    core.set(&key, value)
+}
+
+#[tauri::command]
+fn run_probe(core: CoreState) {
+    core.run_probe(false);
+}
+
+#[tauri::command]
+fn get_discord(core: CoreState) -> Vec<DiscordView> {
+    core.discord()
+}
+
+#[tauri::command]
+fn restart_discord(core: CoreState, name: String) -> Result<(), String> {
+    core.restart_discord(&name)
+}
+
+#[tauri::command]
+fn restore_proxy(core: CoreState) -> Result<(), String> {
+    core.stop();
+    let previous = core.cfg.lock().unwrap().previous_proxy.clone();
+    crate::system::stop_using_script(previous.as_ref()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn open_logs() {
+    if let Some(d) = crate::config::dir() {
+        let _ = std::process::Command::new("explorer").arg(d).spawn();
+    }
+}
+
+#[tauri::command]
+fn open_url(url: String) -> Result<(), String> {
+    if !url.starts_with("https://") {
+        return Err("only https links".into());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", &url]).creation_flags(0x0800_0000).spawn().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn quit(app: AppHandle) {
+    app.exit(0);
+}
+
+pub fn run(minimized: bool) {
+    let core = Core::new();
+    let exit_core = core.clone();
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_window(app)))
+        .manage(core.clone())
+        .invoke_handler(tauri::generate_handler![get_state, start, stop, set_setting, run_probe, get_discord, restart_discord, restore_proxy, open_logs, open_url, quit])
+        .setup(move |app| {
+            let show = MenuItem::with_id(app, "show", t("Geçit'i aç", "Open Geçit"), true, None::<&str>)?;
+            let toggle = MenuItem::with_id(app, "toggle", t("Durdur", "Stop"), true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", t("Çıkış", "Quit"), true, None::<&str>)?;
+            let sep = PredefinedMenuItem::separator(app)?;
+            let menu = Menu::with_items(app, &[&show, &toggle, &sep, &quit])?;
+            let mut builder = TrayIconBuilder::with_id("gecit").menu(&menu).show_menu_on_left_click(false).tooltip("Geçit");
+            if let Some(icon) = app.default_window_icon() {
+                builder = builder.icon(icon.clone());
+            }
+            let icon = builder
+                .on_menu_event(|app, event| match event.id().as_ref() {
+                    "show" => show_window(app),
+                    "toggle" => {
+                        if let Some(core) = app.try_state::<Arc<Core>>() {
+                            if core.running() {
+                                core.stop();
+                            } else {
+                                let _ = core.start();
+                            }
+                        }
+                        refresh_tray(app);
+                    }
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                        show_window(tray.app_handle());
+                    }
+                })
+                .build(app)?;
+            app.manage(Tray { toggle, icon });
+
+            let core = app.state::<Arc<Core>>();
+            let _ = core.start();
+            if core.cfg.lock().unwrap().auto_strategy {
+                core.run_probe(true);
+            }
+            refresh_tray(app.handle());
+            if !minimized {
+                show_window(app.handle());
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let to_tray = window.app_handle().try_state::<Arc<Core>>().is_some_and(|c| c.cfg.lock().unwrap().close_to_tray);
+                if to_tray {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .build(tauri::generate_context!());
+    match app {
+        Ok(app) => app.run(move |_, event| {
+            if let RunEvent::Exit = event {
+                // Windows' proxy setting back as it was, connections closed.
+                exit_core.stop();
+            }
+        }),
+        Err(e) => log::error!("window: {e}"),
+    }
+}

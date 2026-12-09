@@ -1,0 +1,168 @@
+import { invoke } from '@tauri-apps/api/core';
+import { useCallback, useEffect, useState } from 'react';
+
+export type Strategy = 'none' | 'tlsrec-sni' | 'tlsrec-sni-one-segment' | 'tlsrec-multi' | 'tcp-sni';
+export const BYPASSES: Strategy[] = ['tlsrec-sni', 'tlsrec-sni-one-segment', 'tlsrec-multi', 'tcp-sni'];
+
+export interface HostStat {
+  host: string;
+  connections: number;
+  up: number;
+  down: number;
+  last: number;
+}
+
+export interface ProbeResult {
+  host: string;
+  outcome: 'ok' | 'blocked' | 'offline';
+  ms: number | null;
+}
+
+export interface GecitState {
+  version: string;
+  running: boolean;
+  port: number;
+  error: string | null;
+  proxy_on: boolean;
+  strategy: Strategy;
+  auto_strategy: boolean;
+  system_proxy: boolean;
+  doh: boolean;
+  autostart: boolean;
+  close_to_tray: boolean;
+  language: 'tr' | 'en';
+  theme: 'system' | 'light' | 'dark';
+  domains: string[];
+  default_domains: string[];
+  pac_url: string;
+  stats: { total: number; active: number; failed: number; up: number; down: number; hosts: HostStat[] };
+  probe: {
+    running: boolean;
+    at: number | null;
+    blocked: boolean | null;
+    best: Strategy | null;
+    rows: { strategy: Strategy; results: ProbeResult[] }[];
+    unresolved: string[];
+  };
+}
+
+export interface DiscordInstall {
+  name: string;
+  path: string;
+  running: boolean;
+  drover: boolean;
+}
+
+/** Inside Tauri (not a plain browser showing the dev server). */
+export const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+
+export function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  if (!inTauri) return mock<T>(cmd, args);
+  return invoke<T>(cmd, args);
+}
+
+export const api = {
+  state: () => call<GecitState>('get_state'),
+  start: () => call<void>('start'),
+  stop: () => call<void>('stop'),
+  set: (key: string, value: unknown) => call<void>('set_setting', { key, value }),
+  runProbe: () => call<void>('run_probe'),
+  discord: () => call<DiscordInstall[]>('get_discord'),
+  restartDiscord: (name: string) => call<void>('restart_discord', { name }),
+  restoreProxy: () => call<void>('restore_proxy'),
+  openLogs: () => call<void>('open_logs'),
+  openUrl: (url: string) => call<void>('open_url', { url }),
+  quit: () => call<void>('quit'),
+};
+
+/** The backend's state, read every `ms`; `refresh` reads it now. */
+export function useGecit(ms = 1000) {
+  const [state, setState] = useState<GecitState | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const refresh = useCallback(async () => {
+    try {
+      setState(await api.state());
+      setFailed(null);
+    } catch (e) {
+      setFailed(String(e));
+    }
+  }, []);
+  useEffect(() => {
+    void refresh();
+    const id = window.setInterval(refresh, ms);
+    return () => window.clearInterval(id);
+  }, [refresh, ms]);
+  return { state, failed, refresh };
+}
+
+// ---- A stand-in backend for the dev server in a plain browser ----
+
+const now = Date.now();
+const mockState: GecitState = {
+  version: '0.2.0',
+  running: true,
+  port: 10801,
+  error: null,
+  proxy_on: true,
+  strategy: 'tlsrec-sni',
+  auto_strategy: true,
+  system_proxy: true,
+  doh: true,
+  autostart: false,
+  close_to_tray: true,
+  language: 'tr',
+  theme: 'system',
+  domains: ['discord.com', 'discordapp.com', 'discordapp.net', 'discord.gg', 'discord.media', 'discordcdn.com', 'roblox.com', 'rbxcdn.com', 'wattpad.com'],
+  default_domains: ['discord.com', 'discordapp.com', 'discordapp.net', 'discord.gg', 'discord.media', 'discordcdn.com', 'discord.dev', 'discord.new', 'discord.gift', 'discordstatus.com', 'dis.gd', 'roblox.com', 'rbxcdn.com', 'rbx.com', 'wattpad.com'],
+  pac_url: 'http://127.0.0.1:10801/gecit.pac?v=f5c1be20',
+  stats: {
+    total: 128,
+    active: 9,
+    failed: 0,
+    up: 1_840_000,
+    down: 48_300_000,
+    hosts: [
+      { host: 'gateway.discord.gg', connections: 2, up: 210_000, down: 9_800_000, last: now - 4_000 },
+      { host: 'cdn.discordapp.com', connections: 61, up: 380_000, down: 31_200_000, last: now - 9_000 },
+      { host: 'discord.com', connections: 44, up: 1_120_000, down: 5_100_000, last: now - 15_000 },
+      { host: 'media.discordapp.net', connections: 19, up: 120_000, down: 2_150_000, last: now - 62_000 },
+      { host: 'discord:80', connections: 2, up: 10_000, down: 50_000, last: now - 600_000 },
+    ],
+  },
+  probe: {
+    running: false,
+    at: now - 120_000,
+    blocked: true,
+    best: 'tlsrec-sni',
+    unresolved: [],
+    rows: (['none', ...BYPASSES] as Strategy[]).map((strategy) => ({
+      strategy,
+      results: ['discord.com', 'gateway.discord.gg', 'cdn.discordapp.com'].map((host, i) =>
+        strategy === 'none' || strategy === 'tcp-sni'
+          ? { host, outcome: 'blocked' as const, ms: null }
+          : { host, outcome: 'ok' as const, ms: 56 + i * 3 + (strategy === 'tlsrec-multi' ? 9 : 0) },
+      ),
+    })),
+  },
+};
+
+async function mock<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  switch (cmd) {
+    case 'get_state':
+      return structuredClone(mockState) as T;
+    case 'start':
+      mockState.running = true;
+      break;
+    case 'stop':
+      mockState.running = false;
+      break;
+    case 'set_setting': {
+      const { key, value } = args as { key: keyof GecitState; value: never };
+      (mockState as unknown as Record<string, unknown>)[key] = value;
+      break;
+    }
+    case 'get_discord':
+      return [{ name: 'Discord', path: 'C:\\Users\\you\\AppData\\Local\\Discord', running: true, drover: false }] as T;
+  }
+  return undefined as T;
+}

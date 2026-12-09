@@ -10,7 +10,6 @@ pub mod proxy;
 pub mod tls;
 
 use desync::Strategy;
-use std::collections::VecDeque;
 use std::io;
 use std::net::SocketAddr;
 use std::sync::atomic::AtomicU64;
@@ -26,6 +25,17 @@ pub struct Live {
     pub domains: Vec<String>,
 }
 
+/// One site's traffic through Geçit since it started.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct HostStat {
+    pub host: String,
+    pub connections: u64,
+    pub up: u64,
+    pub down: u64,
+    /// Milliseconds since the Unix epoch.
+    pub last: u64,
+}
+
 /// Counters for the window.
 #[derive(Default)]
 pub struct Stats {
@@ -34,18 +44,56 @@ pub struct Stats {
     pub failed: AtomicU64,
     pub up: AtomicU64,
     pub down: AtomicU64,
-    /// The last hosts connected to, newest first.
-    pub recent: Mutex<VecDeque<String>>,
+    /// Per site, most recent first (at most [`MAX_HOSTS`]).
+    pub hosts: Mutex<Vec<HostStat>>,
+}
+
+const MAX_HOSTS: usize = 50;
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+/// How a site is named in the list: `host`, or `host:port` off 443.
+pub fn host_key(host: &str, port: u16) -> String {
+    if port == 443 { host.to_ascii_lowercase() } else { format!("{}:{port}", host.to_ascii_lowercase()) }
 }
 
 impl Stats {
+    /// A new connection to `host:port`.
     pub fn note(&self, host: &str, port: u16) {
         self.total.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let entry = if port == 443 { host.to_string() } else { format!("{host}:{port}") };
-        let mut recent = self.recent.lock().unwrap_or_else(|e| e.into_inner());
-        recent.retain(|h| *h != entry);
-        recent.push_front(entry);
-        recent.truncate(12);
+        let key = host_key(host, port);
+        let mut hosts = self.hosts.lock().unwrap_or_else(|e| e.into_inner());
+        let mut entry = match hosts.iter().position(|h| h.host == key) {
+            Some(i) => hosts.remove(i),
+            None => HostStat { host: key, connections: 0, up: 0, down: 0, last: 0 },
+        };
+        entry.connections += 1;
+        entry.last = now_ms();
+        hosts.insert(0, entry);
+        hosts.truncate(MAX_HOSTS);
+    }
+
+    /// Bytes a connection to `key` moved.
+    pub fn add_bytes(&self, key: &str, up: u64, down: u64) {
+        use std::sync::atomic::Ordering::Relaxed;
+        self.up.fetch_add(up, Relaxed);
+        self.down.fetch_add(down, Relaxed);
+        let mut hosts = self.hosts.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(h) = hosts.iter_mut().find(|h| h.host == key) {
+            h.up += up;
+            h.down += down;
+            h.last = now_ms();
+        }
+    }
+
+    pub fn reset(&self) {
+        use std::sync::atomic::Ordering::Relaxed;
+        for c in [&self.total, &self.failed, &self.up, &self.down] {
+            c.store(0, Relaxed);
+        }
+        self.hosts.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
 }
 

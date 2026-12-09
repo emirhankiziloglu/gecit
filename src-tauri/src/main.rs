@@ -3,9 +3,10 @@
 //! Turkey's DPI, from one small program with no services, drivers or
 //! administrator rights. See README.md.
 
-mod app;
 mod config;
+mod service;
 mod engine;
+mod gui;
 mod lang;
 mod system;
 
@@ -58,18 +59,8 @@ fn main() {
     }
 
     init_log(false);
-    let minimized = has("--minimized");
-    let options = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default()
-            .with_title("Geçit")
-            .with_inner_size([560.0, 760.0])
-            .with_min_inner_size([460.0, 520.0])
-            .with_icon(app::icon()),
-        ..Default::default()
-    };
-    if let Err(e) = eframe::run_native("Geçit", options, Box::new(move |cc| Ok(Box::new(app::App::new(cc, minimized))))) {
-        log::error!("window: {e}");
-    }
+    log::info!("Geçit {} starting", env!("CARGO_PKG_VERSION"));
+    gui::run(has("--minimized"));
 }
 
 /// `--check`: the strategy table, on the console.
@@ -125,13 +116,19 @@ fn attach_console() {
     }
 }
 
-/// The log: `%APPDATA%\Gecit\gecit.log` (fresh each start), or the console.
+/// The log: `%APPDATA%\Gecit\gecit.log`, or the console. Appended to (a
+/// second start, which only hands over to the running Geçit, mustn't wipe
+/// its log); over 1 MB it moves to `gecit.old.log`.
 fn init_log(console: bool) {
     let mut b = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"));
     if !console {
         if let Some(d) = config::dir() {
             let _ = std::fs::create_dir_all(&d);
-            if let Ok(f) = std::fs::File::create(d.join("gecit.log")) {
+            let path = d.join("gecit.log");
+            if std::fs::metadata(&path).is_ok_and(|m| m.len() > 1 << 20) {
+                let _ = std::fs::rename(&path, d.join("gecit.old.log"));
+            }
+            if let Ok(f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
                 b.target(env_logger::Target::Pipe(Box::new(f)));
             }
         }

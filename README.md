@@ -9,7 +9,7 @@ Servis yok, sürücü yok, DLL enjeksiyonu yok, yönetici izni yok.
 
 [İndir](https://github.com/emirhankiziloglu/gecit/releases/latest) · [Nasıl çalışır](#nasıl-çalışır) · [SSS](#sss) · [English](#english)
 
-<img src="docs/screenshot.png" width="520" alt="Geçit penceresi">
+<img src="docs/screenshot.png" width="820" alt="Geçit penceresi: Panel">
 
 </div>
 
@@ -25,12 +25,15 @@ Geçit aynı işi tek bir exe ile yapıyor:
 
 | | SplitWire-Turkey | Geçit |
 | --- | --- | --- |
-| Kurulum | .NET 8, VC++, sürücüler, servisler | Tek exe (~6 MB), kurulum yok |
+| Kurulum | .NET 8, VC++, sürücüler, servisler | Tek exe (~8 MB), kurulum yok |
 | Yönetici izni | Gerekli | Gerekmez |
 | Doğru yöntemi bulmak | blockcheck: 2–50 dakika | Otomatik test: ~1 saniye |
 | Discord'a müdahale | `version.dll` (drover) Discord klasörüne kopyalanır | Hiçbir dosyaya dokunmaz |
 | Etkilenen trafik | Yönteme göre tüm sistem | Yalnızca listedeki siteler |
 | Kapatınca | Servisleri ayrıca kaldırmak gerekir | Her şey eski haline döner |
+| Arayüz | Yöntem başına bir sekme, kurulum düğmeleri | Material UI: canlı panel, Discord erişim durumu, geçen sitelerin listesi, açık/koyu tema |
+| Arka planda | Windows servisi | Bildirim alanı simgesi (Başlat/Durdur/Çık) |
+| Çalışıp çalışmadığını görmek | Yok | API, gateway ve CDN için tek tek "Erişilebilir · 58 ms" |
 
 ## Kullanım
 
@@ -40,8 +43,19 @@ Geçit aynı işi tek bir exe ile yapıyor:
    siteler (Discord, Roblox, Wattpad…) için kendine yönlendirir.
 3. Tarayıcıda discord.com açılır. Discord uygulaması için **Discord → Geçit ile yeniden başlat**.
 
-İstersen **Windows açılınca başlat** seçeneğini aç. Geçit kapandığında Windows proxy ayarı eski haline
-döner.
+Pencereyi kapatınca Geçit bildirim alanında çalışmaya devam eder; simgeye tıklayınca geri gelir. Simgeye
+sağ tıklayıp **Çıkış** seçince Windows proxy ayarı eski haline döner. İstersen **Ayarlar → Windows açılınca
+başlat** seçeneğini aç.
+
+Geçit'in sayfaları:
+
+- **Panel:** Geçit açık mı, Discord'un üç servisine ulaşılıyor mu, hangi siteler Geçit'ten geçti ve ne kadar
+  veri aktı.
+- **Yöntem:** dört yöntem ve her birinin bu bağlantıdaki test sonucu. İstediğini seçebilir ya da en iyisini
+  otomatik seçtirebilirsin.
+- **Siteler:** Discord, Roblox ve Wattpad için hazır listeler. Kendi alan adlarını da ekleyebilirsin.
+- **Uygulamalar:** Discord'u Geçit ile başlatma, tarayıcıların durumu, diğer uygulamalar için proxy adresleri.
+- **Ayarlar:** Windows proxy ayarı, şifreli DNS, port, Windows ile başlatma, tema, dil, kayıtlar.
 
 > SplitWire-Turkey'in **ByeDPI DLL** kurulumu varsa, Discord klasöründeki `version.dll` Discord'u hâlâ
 > ByeDPI'a (127.0.0.1:1080) gönderir. Geçit bunu fark edip uyarır. Geçit'i kullanmak için SplitWire'da
@@ -118,11 +132,14 @@ exe'yi sil. Ayarlar `%APPDATA%\Gecit` klasöründedir.
 ## Kaynaktan derleme
 
 ```powershell
-cargo build --release   # target\release\gecit.exe
-cargo test
+npm ci
+npx tauri build --no-bundle      # src-tauri\target\release\gecit.exe
+cd src-tauri; cargo test
 ```
 
-Rust 1.80+ ve MSVC araç zinciri yeterli.
+Gerekenler: Rust 1.80+ (MSVC), Node.js 20+. Arayüz React + Material UI (`src/`), motor ve Windows
+entegrasyonu Rust (`src-tauri/src/`). Pencere Windows 10/11'de yerleşik WebView2 ile çizilir.
+`npm run dev` arayüzü örnek verilerle tarayıcıda açar.
 
 ## Teşekkürler
 
@@ -149,6 +166,9 @@ small Rust program: no services, drivers, DLL injection or administrator rights.
 - Points Windows' proxy setting (a PAC file) at itself for listed sites only, and restores it on exit.
   Browsers and Discord follow it; **Discord → Restart with Geçit** also starts Discord with
   `--proxy-server`.
+- A Material UI window (Tauri 2 + React): live dashboard with per-service reachability, the sites that
+  went through Geçit, strategy results, a site list with presets, light and dark themes, Turkish and English,
+  and a notification-area icon.
 - `gecit --check`, `gecit --serve`, `gecit --restore-proxy` for the command line.
 
 Voice audio (UDP) goes directly, and blocks on Discord's IP addresses can't be bypassed this way.

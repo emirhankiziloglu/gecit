@@ -1,0 +1,167 @@
+import AppsRounded from '@mui/icons-material/AppsRounded';
+import PublicRounded from '@mui/icons-material/PublicRounded';
+import SettingsRounded from '@mui/icons-material/SettingsRounded';
+import SpaceDashboardRounded from '@mui/icons-material/SpaceDashboardRounded';
+import TuneRounded from '@mui/icons-material/TuneRounded';
+import { Alert, Box, CircularProgress, List, ListItemButton, Snackbar, Stack, Typography } from '@mui/material';
+import { useColorScheme } from '@mui/material/styles';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { inTauri, useGecit, type GecitState } from './api';
+import { LangContext, useT } from './i18n';
+import { IconBox, Logo, StatusBadge } from './kit';
+import Apps from './pages/Apps';
+import Dashboard from './pages/Dashboard';
+import Method from './pages/Method';
+import Settings from './pages/Settings';
+import Sites from './pages/Sites';
+
+export type Page = 'dashboard' | 'method' | 'sites' | 'apps' | 'settings';
+
+/** What every page gets: the state, a way to read it again now, and feedback. */
+export interface PageProps {
+  state: GecitState;
+  refresh: () => Promise<void>;
+  go: (p: Page) => void;
+}
+
+type Notify = (message: string, tone?: 'info' | 'error') => void;
+const NotifyContext = createContext<Notify>(() => {});
+export const useNotify = () => useContext(NotifyContext);
+
+const NAV: { page: Page; icon: ReactNode; tr: string; en: string }[] = [
+  { page: 'dashboard', icon: <SpaceDashboardRounded />, tr: 'Panel', en: 'Dashboard' },
+  { page: 'method', icon: <TuneRounded />, tr: 'Yöntem', en: 'Method' },
+  { page: 'sites', icon: <PublicRounded />, tr: 'Siteler', en: 'Sites' },
+  { page: 'apps', icon: <AppsRounded />, tr: 'Uygulamalar', en: 'Apps' },
+  { page: 'settings', icon: <SettingsRounded />, tr: 'Ayarlar', en: 'Settings' },
+];
+
+function Sidebar({ page, go, state }: { page: Page; go: (p: Page) => void; state: GecitState }) {
+  const t = useT();
+  const status = state.error ? 'danger' : state.running ? 'success' : 'neutral';
+  const label = state.error ? t('Başlatılamadı', "Couldn't start") : state.running ? t('Çalışıyor', 'Running') : t('Durduruldu', 'Stopped');
+  return (
+    <Box component="nav" sx={{ width: 232, flexShrink: 0, display: 'flex', flexDirection: 'column', p: 2, pr: 1.5 }}>
+      <Stack direction="row" sx={{ alignItems: 'center', gap: 1.25, px: 1, py: 1, mb: 2 }}>
+        <Logo size={34} />
+        <Box>
+          <Typography sx={{ fontWeight: 800, fontSize: 17, letterSpacing: '-0.01em', lineHeight: 1.1 }}>Geçit</Typography>
+          <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+            {t('DPI aşımı', 'DPI bypass')}
+          </Typography>
+        </Box>
+      </Stack>
+      <List disablePadding sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+        {NAV.map((n) => {
+          const active = n.page === page;
+          return (
+            <ListItemButton
+              key={n.page}
+              selected={active}
+              onClick={() => go(n.page)}
+              aria-current={active ? 'page' : undefined}
+              sx={(theme) => ({
+                gap: 1.5,
+                px: 1,
+                py: 0.75,
+                '&.Mui-selected, &.Mui-selected:hover': {
+                  bgcolor: 'background.paper',
+                  boxShadow: '0 1px 2px rgb(16 24 40 / .06), 0 2px 6px rgb(16 24 40 / .06)',
+                  ...theme.applyStyles('dark', { boxShadow: 'none', bgcolor: 'background.muted' }),
+                },
+                '&:hover': { bgcolor: 'rgba(24,24,27,.04)', ...theme.applyStyles('dark', { bgcolor: 'rgba(250,250,250,.05)' }) },
+              })}
+            >
+              <IconBox tone={active ? 'ink' : 'muted'}>{n.icon}</IconBox>
+              <Typography sx={{ fontWeight: active ? 600 : 500, fontSize: 14 }}>{t(n.tr, n.en)}</Typography>
+            </ListItemButton>
+          );
+        })}
+      </List>
+      <Box sx={{ flex: 1 }} />
+      <Box sx={{ px: 1, pb: 0.5 }}>
+        <StatusBadge status={status}>{label}</StatusBadge>
+        <Typography variant="caption" component="div" sx={{ color: 'text.secondary', mt: 1 }} className="tabular-nums">
+          127.0.0.1:{state.port} · v{state.version}
+        </Typography>
+      </Box>
+    </Box>
+  );
+}
+
+export default function App() {
+  const { state, failed, refresh } = useGecit(1000);
+  const [page, setPage] = useState<Page>('dashboard');
+  const [toast, setToast] = useState<{ message: string; tone: 'info' | 'error'; key: number } | null>(null);
+  const { setMode } = useColorScheme();
+  const notify = useCallback<Notify>((message, tone = 'info') => setToast({ message, tone, key: Date.now() }), []);
+
+  // The theme the setting asks for, in the page and on Windows' title bar.
+  const themeSetting = state?.theme;
+  useEffect(() => {
+    if (!themeSetting) return;
+    setMode(themeSetting);
+    if (inTauri) {
+      void import('@tauri-apps/api/window').then(({ getCurrentWindow }) =>
+        getCurrentWindow().setTheme(themeSetting === 'system' ? null : themeSetting).catch(() => {}),
+      );
+    }
+  }, [themeSetting, setMode]);
+
+  if (!state) {
+    return (
+      <Box sx={{ height: '100vh', display: 'grid', placeItems: 'center' }}>
+        {failed ? <Alert severity="error">{failed}</Alert> : <CircularProgress size={28} />}
+      </Box>
+    );
+  }
+
+  const props: PageProps = { state, refresh, go: setPage };
+  return (
+    <LangContext.Provider value={state.language}>
+      <NotifyContext.Provider value={notify}>
+        <Box sx={{ display: 'flex', height: '100vh', bgcolor: 'background.frame' }}>
+          <Sidebar page={page} go={setPage} state={state} />
+          <Box
+            component="main"
+            sx={(theme) => ({
+              flex: 1,
+              minWidth: 0,
+              m: 1,
+              ml: 0,
+              borderRadius: '20px',
+              bgcolor: 'background.default',
+              outline: `1px solid ${(theme.vars || theme).palette.line.main}`,
+              overflow: 'auto',
+            })}
+          >
+            <Box sx={{ maxWidth: 1040, mx: 'auto', px: { xs: 2, md: 4 }, py: 4 }}>
+              {page === 'dashboard' && <Dashboard {...props} />}
+              {page === 'method' && <Method {...props} />}
+              {page === 'sites' && <Sites {...props} />}
+              {page === 'apps' && <Apps {...props} />}
+              {page === 'settings' && <Settings {...props} />}
+            </Box>
+          </Box>
+        </Box>
+        <Snackbar
+          key={toast?.key}
+          open={!!toast}
+          autoHideDuration={toast?.tone === 'error' ? 8000 : 3500}
+          onClose={(_, reason) => reason !== 'clickaway' && setToast(null)}
+          anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+        >
+          {toast?.tone === 'error' ? (
+            <Alert severity="error" variant="filled" onClose={() => setToast(null)}>
+              {toast.message}
+            </Alert>
+          ) : (
+            <Alert icon={false} onClose={() => setToast(null)} sx={{ bgcolor: 'primary.main', color: 'primary.contrastText' }}>
+              {toast?.message}
+            </Alert>
+          )}
+        </Snackbar>
+      </NotifyContext.Provider>
+    </LangContext.Provider>
+  );
+}

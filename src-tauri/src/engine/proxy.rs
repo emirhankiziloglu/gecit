@@ -216,7 +216,7 @@ async fn http(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats>)
     upstream.write_all(disguise_http(&head, true).as_bytes()).await?;
     upstream.write_all(&rest).await?;
     stats.note(&host, port);
-    pipe(client, upstream, &stats).await
+    pipe(client, upstream, &stats, &super::host_key(&host, port), 0).await
 }
 
 /// A plain HTTP request head with its Host header's name in mixed case
@@ -283,6 +283,8 @@ async fn connect(host: &str, port: u16, stats: &Stats) -> io::Result<TcpStream> 
 /// directions untouched.
 async fn relay(mut client: TcpStream, mut upstream: TcpStream, mut first: Vec<u8>, host: &str, port: u16, live: Arc<RwLock<Live>>, stats: Arc<Stats>) -> io::Result<()> {
     stats.note(host, port);
+    let key = super::host_key(host, port);
+    let mut sent = 0u64;
     if first.is_empty() {
         // TLS clients speak first; should the server instead, just relay.
         let mut buf = vec![0u8; 16 * 1024];
@@ -311,28 +313,28 @@ async fn relay(mut client: TcpStream, mut upstream: TcpStream, mut first: Vec<u8
             upstream.flush().await?;
         }
         upstream.write_all(rest).await?;
-        stats.up.fetch_add(first.len() as u64, Ordering::Relaxed);
+        sent = first.len() as u64;
     } else if let Some(end) = http_request_head(&first) {
         // Plain HTTP through a tunnel (SOCKS5 or CONNECT to port 80).
         let head = disguise_http(&String::from_utf8_lossy(&first[..end]), false);
         upstream.write_all(head.as_bytes()).await?;
         upstream.write_all(&first[end..]).await?;
-        stats.up.fetch_add(first.len() as u64, Ordering::Relaxed);
+        sent = first.len() as u64;
     } else if !first.is_empty() {
         upstream.write_all(&first).await?;
-        stats.up.fetch_add(first.len() as u64, Ordering::Relaxed);
+        sent = first.len() as u64;
     }
-    pipe(client, upstream, &stats).await
+    pipe(client, upstream, &stats, &key, sent).await
 }
 
-async fn pipe(mut client: TcpStream, mut upstream: TcpStream, stats: &Stats) -> io::Result<()> {
+/// Both directions untouched until either side closes. `sent`: bytes of
+/// the first flight already passed along.
+async fn pipe(mut client: TcpStream, mut upstream: TcpStream, stats: &Stats, key: &str, sent: u64) -> io::Result<()> {
     stats.active.fetch_add(1, Ordering::Relaxed);
     let r = tokio::io::copy_bidirectional(&mut client, &mut upstream).await;
     stats.active.fetch_sub(1, Ordering::Relaxed);
-    if let Ok((up, down)) = r {
-        stats.up.fetch_add(up, Ordering::Relaxed);
-        stats.down.fetch_add(down, Ordering::Relaxed);
-    }
+    let (up, down) = r.as_ref().map_or((0, 0), |&(u, d)| (u, d));
+    stats.add_bytes(key, sent + up, down);
     r.map(|_| ())
 }
 

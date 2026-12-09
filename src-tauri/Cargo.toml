@@ -1,6 +1,6 @@
 [package]
 name = "gecit"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
 description = "Geçit: DPI bypass for Discord and other blocked sites in Turkey, in one small Rust program. No services, drivers or administrator rights."
@@ -15,7 +15,10 @@ serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
 # DNS over HTTPS (Cloudflare's and Google's JSON API), asked by IP address.
 reqwest = { version = "0.12", default-features = false, features = ["native-tls", "json"] }
-eframe = { version = "0.29", default-features = false, features = ["default_fonts", "glow"] }
+# The window (Material UI in WebView2) and the notification-area icon.
+tauri = { version = "2", features = ["tray-icon"] }
+# A second start brings the running Geçit's window forward instead.
+tauri-plugin-single-instance = "2"
 
 [target.'cfg(windows)'.dependencies]
 # The Windows proxy setting (HKCU Internet Settings) and the Run key.
@@ -28,9 +31,10 @@ windows-sys = { version = "0.59", features = [
 ] }
 
 [build-dependencies]
-embed-resource = "2"
+tauri-build = { version = "2", features = [] }
 
 [profile.release]
 lto = "thin"
 strip = true
 codegen-units = 1
+opt-level = "s"

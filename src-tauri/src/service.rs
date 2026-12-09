@@ -1,0 +1,380 @@
+//! Geçit's running state, shared by the window (Tauri commands), the
+//! notification-area icon and the exit path.
+
+use crate::config::Config;
+use crate::engine::desync::Strategy;
+use crate::engine::probe::{Outcome, Report};
+use crate::engine::{doh, normalize_domain, Engine, HostStat, Live, Stats};
+use crate::system;
+use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+
+pub struct Core {
+    pub cfg: Mutex<Config>,
+    pub live: Arc<RwLock<Live>>,
+    pub stats: Arc<Stats>,
+    engine: Mutex<Option<Engine>>,
+    error: Mutex<Option<String>>,
+    proxy_on: AtomicBool,
+    probe: Arc<Mutex<ProbeState>>,
+}
+
+#[derive(Default)]
+struct ProbeState {
+    running: bool,
+    report: Option<(Report, u64)>,
+}
+
+// ---- What the window reads ----
+
+#[derive(Serialize)]
+pub struct State {
+    version: &'static str,
+    running: bool,
+    port: u16,
+    error: Option<String>,
+    proxy_on: bool,
+    strategy: Strategy,
+    auto_strategy: bool,
+    system_proxy: bool,
+    doh: bool,
+    autostart: bool,
+    close_to_tray: bool,
+    language: String,
+    theme: String,
+    domains: Vec<String>,
+    default_domains: Vec<String>,
+    pac_url: String,
+    stats: StatsView,
+    probe: ProbeView,
+}
+
+#[derive(Serialize)]
+struct StatsView {
+    total: u64,
+    active: u64,
+    failed: u64,
+    up: u64,
+    down: u64,
+    hosts: Vec<HostStat>,
+}
+
+#[derive(Serialize)]
+struct ProbeView {
+    running: bool,
+    /// When the last test finished (ms since the Unix epoch).
+    at: Option<u64>,
+    blocked: Option<bool>,
+    best: Option<Strategy>,
+    rows: Vec<RowView>,
+    unresolved: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct RowView {
+    strategy: Strategy,
+    results: Vec<ResultView>,
+}
+
+#[derive(Serialize)]
+struct ResultView {
+    host: String,
+    /// "ok", "blocked" or "offline".
+    outcome: &'static str,
+    ms: Option<u32>,
+}
+
+#[derive(Serialize)]
+pub struct DiscordView {
+    name: &'static str,
+    path: String,
+    running: bool,
+    drover: bool,
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+impl Core {
+    pub fn new() -> Arc<Core> {
+        let cfg = Config::load();
+        if let Some(l) = &cfg.language {
+            crate::lang::set_turkish(l == "tr");
+        }
+        doh::ENABLED.store(cfg.doh, Ordering::Relaxed);
+        let live = Arc::new(RwLock::new(Live { port: cfg.port, strategy: cfg.strategy, domains: cfg.domains.clone() }));
+        Arc::new(Core {
+            cfg: Mutex::new(cfg),
+            live,
+            stats: Arc::new(Stats::default()),
+            engine: Mutex::new(None),
+            error: Mutex::new(None),
+            proxy_on: AtomicBool::new(false),
+            probe: Arc::new(Mutex::new(ProbeState::default())),
+        })
+    }
+
+    pub fn running(&self) -> bool {
+        self.engine.lock().unwrap().is_some()
+    }
+
+    pub fn state(&self) -> State {
+        let cfg = self.cfg.lock().unwrap().clone();
+        let engine_port = self.engine.lock().unwrap().as_ref().map(|e| e.addr.port());
+        let probe = self.probe.lock().unwrap();
+        let s = &self.stats;
+        State {
+            version: env!("CARGO_PKG_VERSION"),
+            running: engine_port.is_some(),
+            port: engine_port.unwrap_or(cfg.port),
+            error: self.error.lock().unwrap().clone(),
+            proxy_on: self.proxy_on.load(Ordering::Relaxed),
+            strategy: self.live.read().unwrap().strategy,
+            auto_strategy: cfg.auto_strategy,
+            system_proxy: cfg.system_proxy,
+            doh: cfg.doh,
+            autostart: system::autostart(),
+            close_to_tray: cfg.close_to_tray,
+            language: if crate::lang::turkish() { "tr".into() } else { "en".into() },
+            theme: cfg.theme.clone(),
+            pac_url: cfg.pac_url(),
+            domains: cfg.domains.clone(),
+            default_domains: crate::config::DEFAULT_DOMAINS.iter().map(|d| d.to_string()).collect(),
+            stats: StatsView {
+                total: s.total.load(Ordering::Relaxed),
+                active: s.active.load(Ordering::Relaxed),
+                failed: s.failed.load(Ordering::Relaxed),
+                up: s.up.load(Ordering::Relaxed),
+                down: s.down.load(Ordering::Relaxed),
+                hosts: s.hosts.lock().unwrap().clone(),
+            },
+            probe: ProbeView {
+                running: probe.running,
+                at: probe.report.as_ref().map(|(_, at)| *at),
+                blocked: probe.report.as_ref().map(|(r, _)| r.blocked),
+                best: probe.report.as_ref().and_then(|(r, _)| r.best),
+                unresolved: probe.report.as_ref().map(|(r, _)| r.unresolved.clone()).unwrap_or_default(),
+                rows: probe
+                    .report
+                    .as_ref()
+                    .map(|(r, _)| {
+                        r.rows
+                            .iter()
+                            .map(|row| RowView {
+                                strategy: row.strategy,
+                                results: row
+                                    .outcomes
+                                    .iter()
+                                    .map(|(host, o)| match o {
+                                        Outcome::Answered(ms) => ResultView { host: host.clone(), outcome: "ok", ms: Some(*ms) },
+                                        Outcome::Blocked => ResultView { host: host.clone(), outcome: "blocked", ms: None },
+                                        Outcome::NoConnection => ResultView { host: host.clone(), outcome: "offline", ms: None },
+                                    })
+                                    .collect(),
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            },
+        }
+    }
+
+    pub fn start(&self) -> Result<(), String> {
+        let mut engine = self.engine.lock().unwrap();
+        if engine.is_some() {
+            return Ok(());
+        }
+        let port = self.cfg.lock().unwrap().port;
+        match Engine::start(port, self.live.clone(), self.stats.clone()) {
+            Ok(e) => {
+                *engine = Some(e);
+                drop(engine);
+                *self.error.lock().unwrap() = None;
+                self.stats.reset();
+                if self.cfg.lock().unwrap().system_proxy {
+                    self.apply_system_proxy(true)?;
+                }
+                Ok(())
+            }
+            Err(e) => {
+                log::error!("couldn't listen on port {port}: {e}");
+                let msg = format!("127.0.0.1:{port}: {e}");
+                *self.error.lock().unwrap() = Some(msg.clone());
+                Err(msg)
+            }
+        }
+    }
+
+    pub fn stop(&self) {
+        let _ = self.apply_system_proxy(false);
+        if let Some(e) = self.engine.lock().unwrap().take() {
+            e.stop();
+        }
+    }
+
+    pub fn apply_system_proxy(&self, on: bool) -> Result<(), String> {
+        if on {
+            let url = self.cfg.lock().unwrap().pac_url();
+            let previous = system::use_script(&url).map_err(|e| {
+                log::error!("couldn't set Windows' proxy setting: {e}");
+                e.to_string()
+            })?;
+            if previous.is_some() {
+                let mut cfg = self.cfg.lock().unwrap();
+                cfg.previous_proxy = previous;
+                cfg.save();
+            }
+            self.proxy_on.store(true, Ordering::Relaxed);
+            log::info!("Windows proxy setting: {url}");
+        } else if self.proxy_on.swap(false, Ordering::Relaxed) {
+            let previous = self.cfg.lock().unwrap().previous_proxy.clone();
+            system::stop_using_script(previous.as_ref()).map_err(|e| {
+                log::error!("couldn't put Windows' proxy setting back: {e}");
+                e.to_string()
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Test the strategies on a thread of its own; with `apply`, switch to
+    /// the best one.
+    pub fn run_probe(&self, apply: bool) {
+        {
+            let mut p = self.probe.lock().unwrap();
+            if p.running {
+                return;
+            }
+            p.running = true;
+        }
+        let (probe, live) = (self.probe.clone(), self.live.clone());
+        std::thread::spawn(move || {
+            let hosts: Vec<String> = crate::engine::probe::TEST_HOSTS.iter().map(|h| h.to_string()).collect();
+            let report = crate::engine::probe::run(&hosts);
+            log::info!("strategy test: blocked={} best={:?}", report.blocked, report.best.map(Strategy::label));
+            if apply {
+                if let Some(best) = report.best {
+                    live.write().unwrap().strategy = best;
+                }
+            }
+            let mut p = probe.lock().unwrap();
+            p.running = false;
+            p.report = Some((report, now_ms()));
+        });
+    }
+
+    /// Change a setting (the window's switches); `value` as JSON.
+    pub fn set(&self, key: &str, value: serde_json::Value) -> Result<(), String> {
+        let as_bool = || value.as_bool().ok_or_else(|| format!("{key}: expected true or false"));
+        match key {
+            "strategy" => {
+                let s = value.as_str().and_then(Strategy::from_label).ok_or("unknown strategy")?;
+                self.live.write().unwrap().strategy = s;
+                let mut cfg = self.cfg.lock().unwrap();
+                cfg.strategy = s;
+                cfg.auto_strategy = false;
+            }
+            "auto_strategy" => self.cfg.lock().unwrap().auto_strategy = as_bool()?,
+            "system_proxy" => {
+                let on = as_bool()?;
+                self.cfg.lock().unwrap().system_proxy = on;
+                self.cfg.lock().unwrap().save();
+                if self.running() {
+                    self.apply_system_proxy(on)?;
+                }
+                return Ok(());
+            }
+            "doh" => {
+                let on = as_bool()?;
+                doh::ENABLED.store(on, Ordering::Relaxed);
+                self.cfg.lock().unwrap().doh = on;
+            }
+            "autostart" => system::set_autostart(as_bool()?).map_err(|e| e.to_string())?,
+            "close_to_tray" => self.cfg.lock().unwrap().close_to_tray = as_bool()?,
+            "language" => {
+                let l = value.as_str().filter(|l| *l == "tr" || *l == "en").ok_or("language: tr or en")?;
+                crate::lang::set_turkish(l == "tr");
+                self.cfg.lock().unwrap().language = Some(l.into());
+            }
+            "theme" => {
+                let t = value.as_str().filter(|t| ["system", "light", "dark"].contains(t)).ok_or("theme: system, light or dark")?;
+                self.cfg.lock().unwrap().theme = t.into();
+            }
+            "port" => {
+                let port = value.as_u64().filter(|p| (1024..=65535).contains(p)).ok_or("port: 1024–65535")? as u16;
+                let was_running = self.running();
+                if was_running {
+                    self.stop();
+                }
+                self.cfg.lock().unwrap().port = port;
+                self.cfg.lock().unwrap().save();
+                if was_running {
+                    self.start()?;
+                }
+                return Ok(());
+            }
+            "domains" => {
+                let list: Vec<String> = value
+                    .as_array()
+                    .ok_or("domains: a list")?
+                    .iter()
+                    .filter_map(|v| v.as_str().and_then(normalize_domain))
+                    .fold(Vec::new(), |mut acc, d| {
+                        if !acc.contains(&d) {
+                            acc.push(d);
+                        }
+                        acc
+                    });
+                self.live.write().unwrap().domains = list.clone();
+                self.cfg.lock().unwrap().domains = list;
+                self.cfg.lock().unwrap().save();
+                // A new PAC address, so browsers fetch the new list.
+                if self.proxy_on.load(Ordering::Relaxed) {
+                    self.apply_system_proxy(true)?;
+                }
+                return Ok(());
+            }
+            _ => return Err(format!("unknown setting {key}")),
+        }
+        self.cfg.lock().unwrap().save();
+        Ok(())
+    }
+
+    pub fn discord(&self) -> Vec<DiscordView> {
+        let running = running_exes();
+        system::discord_installs()
+            .into_iter()
+            .map(|d| DiscordView {
+                name: d.name,
+                path: d.dir.display().to_string(),
+                running: running.iter().any(|r| r.eq_ignore_ascii_case(d.exe)),
+                drover: system::drover_installed(&d),
+            })
+            .collect()
+    }
+
+    pub fn restart_discord(&self, name: &str) -> Result<(), String> {
+        let port = self.engine.lock().unwrap().as_ref().map(|e| e.addr.port()).ok_or("Geçit isn't running")?;
+        let d = system::discord_installs().into_iter().find(|d| d.name == name).ok_or("not installed")?;
+        system::restart_discord(&d, port).map_err(|e| e.to_string())
+    }
+}
+
+/// The names of running programs (for Discord's "running" badge).
+fn running_exes() -> Vec<String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let out = std::process::Command::new("tasklist").args(["/FO", "CSV", "/NH"]).creation_flags(0x0800_0000).output();
+        out.map(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .filter_map(|l| l.split(',').next().map(|n| n.trim_matches('"').to_string()))
+                .collect()
+        })
+        .unwrap_or_default()
+    }
+    #[cfg(not(windows))]
+    Vec::new()
+}

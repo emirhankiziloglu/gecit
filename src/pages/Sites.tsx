@@ -1,0 +1,190 @@
+import AddRounded from '@mui/icons-material/AddRounded';
+import CloseRounded from '@mui/icons-material/CloseRounded';
+import { Box, Button, Card, IconButton, Stack, TextField, Tooltip, Typography } from '@mui/material';
+import { useState } from 'react';
+import { api } from '../api';
+import type { PageProps } from '../App';
+import { useNotify } from '../App';
+import { useT } from '../i18n';
+import { PageHeader, Section, StatusBadge, SwitchRow } from '../kit';
+
+const GROUPS: { id: string; name: string; tr: string; en: string; domains: string[] }[] = [
+  {
+    id: 'discord',
+    name: 'Discord',
+    tr: 'Uygulama, web sürümü, sesli sohbet bağlantıları, resimler ve davet bağlantıları',
+    en: 'The app, the web version, voice connections, pictures and invite links',
+    domains: ['discord.com', 'discordapp.com', 'discordapp.net', 'discord.gg', 'discord.media', 'discordcdn.com', 'discord.dev', 'discord.new', 'discord.gift', 'discordstatus.com', 'dis.gd'],
+  },
+  { id: 'roblox', name: 'Roblox', tr: 'Tarayıcıdaki roblox.com ve görselleri', en: 'roblox.com in the browser and its pictures', domains: ['roblox.com', 'rbxcdn.com', 'rbx.com'] },
+  { id: 'wattpad', name: 'Wattpad', tr: 'Hikâyeler ve okuma', en: 'Stories and reading', domains: ['wattpad.com'] },
+];
+
+/** Same rules as the backend: lower case, no scheme, path or `*.`. */
+function normalize(input: string): string | null {
+  let d = input.trim().toLowerCase().replace(/^https?:\/\//, '');
+  d = d.split(/[/:?#]/)[0].replace(/^\*\./, '').replace(/^\.+|\.+$/g, '');
+  return /^[a-z0-9.-]+\.[a-z0-9-]+$/.test(d) ? d : null;
+}
+
+export default function Sites({ state, refresh }: PageProps) {
+  const t = useT();
+  const notify = useNotify();
+  const [input, setInput] = useState('');
+  const [invalid, setInvalid] = useState(false);
+  const domains = state.domains;
+
+  const save = async (list: string[], message: string) => {
+    try {
+      await api.set('domains', list);
+      notify(message);
+    } catch (e) {
+      notify(String(e), 'error');
+    }
+    await refresh();
+  };
+
+  const add = async () => {
+    const d = normalize(input);
+    if (!d) {
+      setInvalid(true);
+      return;
+    }
+    setInput('');
+    setInvalid(false);
+    if (domains.includes(d)) {
+      notify(t(`${d} zaten listede`, `${d} is already listed`));
+      return;
+    }
+    await save([...domains, d], t(`${d} eklendi`, `${d} added`));
+  };
+
+  const groupOf = (d: string) => GROUPS.find((g) => g.domains.includes(d));
+
+  return (
+    <>
+      <PageHeader
+        title={t('Siteler', 'Sites')}
+        subtitle={t(
+          'Yalnızca bu siteler (alt alan adlarıyla birlikte) Geçit’ten geçer. Geri kalan her şey her zamanki gibi doğrudan gider.',
+          'Only these sites (with their subdomains) go through Geçit. Everything else goes directly, as always.',
+        )}
+        actions={
+          <Button variant="outlined" onClick={() => save(state.default_domains, t('Varsayılan liste geri yüklendi', 'Default list restored'))}>
+            {t('Varsayılana dön', 'Reset to default')}
+          </Button>
+        }
+      />
+
+      <Stack sx={{ gap: 3 }}>
+        <Section title={t('Hazır listeler', 'Presets')} description={t('Türkiye’de engelli olan ve Geçit’in aşabildiği servisler.', 'Services blocked in Turkey that Geçit gets past.')}>
+          {GROUPS.map((g, i) => {
+            const listed = g.domains.filter((d) => domains.includes(d)).length;
+            const on = listed === g.domains.length;
+            const count =
+              listed > 0 && !on
+                ? t(`${listed}/${g.domains.length} alan adı listede — açınca hepsi eklenir`, `${listed} of ${g.domains.length} domains listed — turning it on adds the rest`)
+                : `${g.domains.length} ${t('alan adı', g.domains.length === 1 ? 'domain' : 'domains')}`;
+            return (
+              <SwitchRow
+                key={g.id}
+                title={g.name}
+                description={`${t(g.tr, g.en)} · ${count}`}
+                checked={on}
+                last={i === GROUPS.length - 1}
+                onChange={(v) =>
+                  save(
+                    v ? [...domains, ...g.domains.filter((d) => !domains.includes(d))] : domains.filter((d) => !g.domains.includes(d)),
+                    v ? t(`${g.name} eklendi`, `${g.name} added`) : t(`${g.name} kaldırıldı`, `${g.name} removed`),
+                  )
+                }
+              />
+            );
+          })}
+        </Section>
+
+        <Card>
+          <Box sx={{ px: 3, pt: 3, pb: 2 }}>
+            <Stack direction="row" sx={{ alignItems: 'baseline', gap: 1 }}>
+              <Typography variant="h6">{t('Tüm siteler', 'All sites')}</Typography>
+              <Typography sx={{ color: 'text.secondary' }} className="tabular-nums">
+                {domains.length}
+              </Typography>
+            </Stack>
+            <Stack
+              component="form"
+              direction="row"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void add();
+              }}
+              sx={{ gap: 1, mt: 2, alignItems: 'flex-start' }}
+            >
+              <TextField
+                value={input}
+                onChange={(e) => {
+                  setInput(e.target.value);
+                  setInvalid(false);
+                }}
+                placeholder={t('ornek.com', 'example.com')}
+                error={invalid}
+                helperText={invalid ? t('Bir alan adı yaz, örneğin ornek.com', 'Type a domain, for example example.com') : ' '}
+                slotProps={{ htmlInput: { 'aria-label': t('Eklenecek site', 'Site to add'), spellCheck: false } }}
+                sx={{ flex: 1, maxWidth: 420 }}
+              />
+              <Button type="submit" variant="outlined" startIcon={<AddRounded />} disabled={!input.trim()}>
+                {t('Ekle', 'Add')}
+              </Button>
+            </Stack>
+          </Box>
+          {domains.length === 0 ? (
+            <Box sx={{ px: 3, pb: 4 }}>
+              <Typography sx={{ fontWeight: 600 }}>{t('Liste boş', 'The list is empty')}</Typography>
+              <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5 }}>
+                {t('Hiçbir site Geçit’ten geçmiyor. Yukarıdan Discord’u aç ya da bir site ekle.', 'No site goes through Geçit. Turn on Discord above or add a site.')}
+              </Typography>
+            </Box>
+          ) : (
+            <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+              {domains.map((d) => {
+                const g = groupOf(d);
+                return (
+                  <Stack
+                    component="li"
+                    key={d}
+                    direction="row"
+                    sx={{ alignItems: 'center', gap: 2, px: 3, py: 1.25, borderTop: '1px solid', borderColor: 'line.main' }}
+                  >
+                    <Typography sx={{ fontWeight: 500, flex: 1, minWidth: 0 }} className="selectable">
+                      {d}
+                    </Typography>
+                    <Typography variant="body2" sx={{ color: 'text.secondary', display: { xs: 'none', sm: 'block' } }}>
+                      *.{d}
+                    </Typography>
+                    {g ? <StatusBadge status="neutral">{g.name}</StatusBadge> : <StatusBadge status="info">{t('Senin eklediğin', 'Yours')}</StatusBadge>}
+                    <Tooltip title={t('Kaldır', 'Remove')}>
+                      <IconButton
+                        size="small"
+                        aria-label={t(`${d} sitesini kaldır`, `Remove ${d}`)}
+                        onClick={() => save(domains.filter((x) => x !== d), t(`${d} kaldırıldı`, `${d} removed`))}
+                      >
+                        <CloseRounded sx={{ fontSize: 18 }} />
+                      </IconButton>
+                    </Tooltip>
+                  </Stack>
+                );
+              })}
+            </Box>
+          )}
+        </Card>
+
+        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+          {t('Windows proxy ayarı bu adresi kullanıyor', 'Windows’ proxy setting uses this address')}:{' '}
+          <Box component="span" className="selectable" sx={{ fontFamily: 'ui-monospace, Consolas, monospace' }}>
+            {state.pac_url}
+          </Box>
+        </Typography>
+      </Stack>
+    </>
+  );
+}
