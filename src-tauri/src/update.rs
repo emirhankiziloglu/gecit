@@ -176,9 +176,13 @@ pub fn check() -> Result<bool, String> {
 }
 
 async fn latest() -> Result<Option<Found>, String> {
-    let release: serde_json::Value = client()?
-        .get(format!("https://api.github.com/repos/{REPO}/releases/latest"))
-        .header("accept", "application/vnd.github+json")
+    let mut request = client()?.get(format!("https://api.github.com/repos/{REPO}/releases/latest")).header("accept", "application/vnd.github+json");
+    // CI's shared machines run out of GitHub's anonymous allowance; there
+    // a token is set. (Never set for people using Geçit.)
+    if let Some(token) = std::env::var("GITHUB_TOKEN").ok().filter(|t| !t.is_empty()) {
+        request = request.bearer_auth(token);
+    }
+    let release: serde_json::Value = request
         .send()
         .await
         .map_err(|e| format!("GitHub: {e}"))?
