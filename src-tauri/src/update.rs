@@ -362,11 +362,11 @@ pub fn relaunch(done: Installed) -> Result<(), String> {
             // The setup closes any Geçit still running; wait for this one to
             // put the proxy setting back first. /S: silent; /R: the setup
             // starts the new Geçit when it's done (as the user, not elevated).
-            let script = format!("Start-Sleep -Seconds 2; Start-Process -FilePath {} -ArgumentList '/S','/R'", ps_quote(&setup));
+            let script = format!("Start-Sleep -Seconds 3; Start-Process -FilePath {} -ArgumentList '/S','/R'", ps_quote(&setup));
             hidden(Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script]))
         }
         Installed(Kind::Portable(exe), _) => {
-            let script = format!("Start-Sleep -Seconds 2; Start-Process -FilePath {}", ps_quote(&exe));
+            let script = format!("Start-Sleep -Seconds 3; Start-Process -FilePath {}", ps_quote(&exe));
             hidden(Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script]))
         }
         Installed(Kind::MacApp(app), _) => Command::new("/bin/sh").args(["-c", "sleep 2; /usr/bin/open \"$0\""]).arg(app).spawn().map(|_| ()).map_err(|e| e.to_string()),
@@ -391,8 +391,9 @@ fn hidden(cmd: &mut std::process::Command) -> Result<(), String> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        // No window, and not ended with this process.
-        cmd.creation_flags(0x0800_0000 | 0x0000_0008);
+        // No console window. (Not DETACHED_PROCESS as well: PowerShell
+        // started that way never runs. A child outlives Geçit anyway.)
+        cmd.creation_flags(0x0800_0000);
     }
     cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
 }
@@ -400,6 +401,23 @@ fn hidden(cmd: &mut std::process::Command) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The hidden PowerShell that runs the setup (or the new portable exe)
+    /// after Geçit closes really runs.
+    #[cfg(windows)]
+    #[test]
+    fn hidden_powershell_runs() {
+        let mark = std::env::temp_dir().join(format!("gecit-hidden-test-{}.txt", std::process::id()));
+        let _ = std::fs::remove_file(&mark);
+        let script = format!("Set-Content -Path {} -Value ok", ps_quote(&mark));
+        hidden(std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !mark.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        assert!(mark.exists(), "the hidden PowerShell didn't run");
+        let _ = std::fs::remove_file(&mark);
+    }
 
     #[test]
     fn versions() {

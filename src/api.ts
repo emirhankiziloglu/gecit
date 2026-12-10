@@ -134,7 +134,7 @@ export function useGecit(ms = 1000) {
 
 const now = Date.now();
 const mockState: GecitState = {
-  version: '0.8.1',
+  version: '0.8.2',
   platform: 'windows',
   running: true,
   port: 10801,
@@ -149,7 +149,7 @@ const mockState: GecitState = {
   autostart: false,
   close_to_tray: true,
   auto_update: true,
-  update: { status: 'idle', latest: '0.8.2', page: 'https://github.com/emirhankiziloglu/gecit/releases/latest', progress: null, error: null, checked_at: now - 60_000, can_install: true },
+  update: { status: 'idle', latest: '0.8.3', page: 'https://github.com/emirhankiziloglu/gecit/releases/latest', progress: null, error: null, checked_at: now - 60_000, can_install: true },
   language: 'tr',
   theme: 'system',
   domains: ['discord.com', 'discordapp.com', 'discordapp.net', 'discord.gg', 'discord.media', 'discordcdn.com', 'roblox.com', 'rbxcdn.com', 'wattpad.com'],

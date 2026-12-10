@@ -151,6 +151,8 @@ fn install_update(app: AppHandle) {
         match crate::update::relaunch(done) {
             Ok(()) => {
                 log::info!("update: closing for the new version");
+                // Long enough to read "Installing; Geçit will reopen…".
+                std::thread::sleep(std::time::Duration::from_millis(1200));
                 app.exit(0);
             }
             Err(e) => log::warn!("update: couldn't start the new version: {e}"),
