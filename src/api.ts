@@ -32,6 +32,7 @@ export interface GecitState {
   system_proxy: boolean;
   doh: boolean;
   https_upgrade: boolean;
+  route_all: boolean;
   autostart: boolean;
   close_to_tray: boolean;
   language: 'tr' | 'en' | 'ru' | 'es';
@@ -116,7 +117,7 @@ export function useGecit(ms = 1000) {
 
 const now = Date.now();
 const mockState: GecitState = {
-  version: '0.6.0',
+  version: '0.7.0',
   platform: 'windows',
   running: true,
   port: 10801,
@@ -127,6 +128,7 @@ const mockState: GecitState = {
   system_proxy: true,
   doh: true,
   https_upgrade: true,
+  route_all: true,
   autostart: false,
   close_to_tray: true,
   language: 'tr',

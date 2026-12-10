@@ -42,6 +42,7 @@ pub struct State {
     system_proxy: bool,
     doh: bool,
     https_upgrade: bool,
+    route_all: bool,
     autostart: bool,
     close_to_tray: bool,
     language: String,
@@ -107,7 +108,7 @@ impl Core {
             crate::lang::set(l);
         }
         doh::ENABLED.store(cfg.doh, Ordering::Relaxed);
-        let live = Arc::new(RwLock::new(Live { port: cfg.port, strategy: cfg.strategy, domains: cfg.domains.clone(), https_upgrade: cfg.https_upgrade }));
+        let live = Arc::new(RwLock::new(Live { port: cfg.port, strategy: cfg.strategy, domains: cfg.domains.clone(), https_upgrade: cfg.https_upgrade, route_all: cfg.route_all }));
         Arc::new(Core {
             cfg: Mutex::new(cfg),
             live,
@@ -140,6 +141,7 @@ impl Core {
             system_proxy: cfg.system_proxy,
             doh: cfg.doh,
             https_upgrade: cfg.https_upgrade,
+            route_all: cfg.route_all,
             autostart: system::autostart(),
             close_to_tray: cfg.close_to_tray,
             language: crate::lang::code().into(),
@@ -295,6 +297,17 @@ impl Core {
                 let on = as_bool()?;
                 doh::ENABLED.store(on, Ordering::Relaxed);
                 self.cfg.lock().unwrap().doh = on;
+            }
+            "route_all" => {
+                let on = as_bool()?;
+                self.live.write().unwrap().route_all = on;
+                self.cfg.lock().unwrap().route_all = on;
+                self.cfg.lock().unwrap().save();
+                // A new PAC address, so browsers fetch the new rules.
+                if self.proxy_on.load(Ordering::Relaxed) {
+                    self.apply_system_proxy(true)?;
+                }
+                return Ok(());
             }
             "https_upgrade" => {
                 let on = as_bool()?;

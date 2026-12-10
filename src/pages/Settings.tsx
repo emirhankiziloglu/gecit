@@ -35,8 +35,8 @@ export default function Settings({ state, refresh }: PageProps) {
           <SwitchRow
             title={t('Sistem proxy ayarını kullan', 'Use the system proxy setting')}
             description={t(
-              'Tarayıcılar ve Discord, Siteler listesindeki adresler için Geçit’i kullanır. Geçit kapanınca ayar eski haline döner. Mac’te macOS ilk seferde parolanı sorabilir.',
-              'Browsers and Discord use Geçit for the sites on your list. The setting goes back when Geçit closes. On a Mac, macOS may ask for your password the first time.',
+              'Tarayıcılar, Discord ve proxy ayarına uyan diğer programlar Geçit’i kullanır; hangi sitelerin geçeceğini Siteler sayfasında seçersin. Geçit kapanınca ayar eski haline döner. Mac’te macOS ilk seferde parolanı sorabilir.',
+              'Browsers, Discord and other programs that follow the proxy setting use Geçit; you choose which sites on the Sites page. The setting goes back when Geçit closes. On a Mac, macOS may ask for your password the first time.',
             )}
             checked={state.system_proxy}
             onChange={(v) => set('system_proxy', v)}

@@ -1,6 +1,6 @@
 import AddRounded from '@mui/icons-material/AddRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
-import { Box, Button, Card, IconButton, Stack, TextField, Tooltip, Typography } from '@mui/material';
+import { Box, Button, Card, IconButton, Radio, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import { useState } from 'react';
 import { api } from '../api';
 import type { PageProps } from '../App';
@@ -61,22 +61,91 @@ export default function Sites({ state, refresh }: PageProps) {
 
   const groupOf = (d: string) => GROUPS.find((g) => g.domains.includes(d));
 
+  const setMode = async (all: boolean) => {
+    try {
+      await api.set('route_all', all);
+      notify(all ? t('Artık her site Geçit’ten geçiyor', 'Every site now goes through Geçit') : t('Artık yalnızca listedeki siteler Geçit’ten geçiyor', 'Only the sites on the list go through Geçit now'));
+    } catch (e) {
+      notify(String(e), 'error');
+    }
+    await refresh();
+  };
+
   return (
     <>
       <PageHeader
         title={t('Siteler', 'Sites')}
-        subtitle={t(
-          'Yalnızca bu siteler (alt alan adlarıyla birlikte) Geçit’ten geçer. Geri kalan her şey her zamanki gibi doğrudan gider.',
-          'Only these sites and their subdomains go through Geçit. Everything else connects directly, as usual.',
-        )}
+        subtitle={
+          state.route_all
+            ? t('Her site Geçit’ten geçiyor, liste tutman gerekmiyor. Yerel ağ adresleri doğrudan gider.', 'Every site goes through Geçit, so there’s no list to keep. Local network addresses connect directly.')
+            : t('Yalnızca bu siteler (alt alan adlarıyla birlikte) Geçit’ten geçer. Geri kalan her şey her zamanki gibi doğrudan gider.', 'Only these sites and their subdomains go through Geçit. Everything else connects directly, as usual.')
+        }
         actions={
-          <Button variant="outlined" onClick={() => save(state.default_domains, t('Varsayılan liste geri yüklendi', 'Default list restored'))}>
-            {t('Varsayılana dön', 'Reset to default')}
-          </Button>
+          state.route_all ? undefined : (
+            <Button variant="outlined" onClick={() => save(state.default_domains, t('Varsayılan liste geri yüklendi', 'Default list restored'))}>
+              {t('Varsayılana dön', 'Reset to default')}
+            </Button>
+          )
         }
       />
 
       <Stack sx={{ gap: 3 }}>
+        <Card>
+          <Box sx={{ px: 3, pt: 3, pb: 1 }}>
+            <Typography variant="h6">{t('Hangi siteler Geçit’ten geçsin?', 'Which sites go through Geçit?')}</Typography>
+          </Box>
+          <Box role="radiogroup" aria-label={t('Hangi siteler Geçit’ten geçsin?', 'Which sites go through Geçit?')}>
+            {[
+              {
+                all: true,
+                title: t('Tüm siteler', 'Every site'),
+                desc: t(
+                  'SplitWire’daki ByeDPI tüneli gibi: engelli olsun olmasın her site Geçit’ten geçer, liste tutmazsın. Engelli olmayan siteler eskisi gibi açılır.',
+                  'Like SplitWire’s ByeDPI tunnel: every site goes through Geçit, blocked or not, and you keep no list. Sites that aren’t blocked open as before.',
+                ),
+              },
+              {
+                all: false,
+                title: t('Yalnızca listedeki siteler', 'Only the sites on a list'),
+                desc: t('Sadece aşağıdaki listeye eklediğin siteler Geçit’ten geçer.', 'Only the sites you add to the list below go through Geçit.'),
+              },
+            ].map((o) => {
+              const selected = state.route_all === o.all;
+              return (
+                <Stack
+                  key={String(o.all)}
+                  direction="row"
+                  onClick={() => !selected && setMode(o.all)}
+                  sx={(theme) => ({
+                    gap: 1.5,
+                    px: 3,
+                    py: 2,
+                    cursor: selected ? 'default' : 'pointer',
+                    borderTop: '1px solid',
+                    borderColor: 'line.main',
+                    ...(selected
+                      ? { bgcolor: 'background.muted' }
+                      : { '&:hover': { bgcolor: 'rgba(24,24,27,.03)', ...theme.applyStyles('dark', { bgcolor: 'rgba(250,250,250,.04)' }) } }),
+                  })}
+                >
+                  <Radio checked={selected} onChange={() => setMode(o.all)} slotProps={{ input: { 'aria-label': o.title } }} sx={{ p: 0.25, alignSelf: 'flex-start' }} />
+                  <Box sx={{ minWidth: 0 }}>
+                    <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
+                      <Typography sx={{ fontWeight: 600 }}>{o.title}</Typography>
+                      {o.all && <StatusBadge status="info">{t('Önerilen', 'Recommended')}</StatusBadge>}
+                    </Stack>
+                    <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.25 }}>
+                      {o.desc}
+                    </Typography>
+                  </Box>
+                </Stack>
+              );
+            })}
+          </Box>
+        </Card>
+
+        {!state.route_all && (
+        <>
         <Section title={t('Hazır listeler', 'Presets')} description={t('Türkiye’de engellenen ve Geçit’in aşabildiği servisler.', 'Services blocked in Turkey that Geçit can get past.')}>
           {GROUPS.map((g, i) => {
             const listed = g.domains.filter((d) => domains.includes(d)).length;
@@ -177,6 +246,8 @@ export default function Sites({ state, refresh }: PageProps) {
             </Box>
           )}
         </Card>
+        </>
+        )}
 
         <Typography variant="body2" sx={{ color: 'text.secondary' }}>
           {t('Sistem proxy ayarı bu adresi kullanıyor', 'The system proxy setting uses this address')}:{' '}

@@ -186,7 +186,7 @@ async fn http(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats>)
     if target.starts_with('/') {
         let (port, pac) = {
             let l = live.read().unwrap_or_else(|e| e.into_inner());
-            (l.port, super::pac(l.port, &l.domains, l.https_upgrade))
+            (l.port, super::pac(l.port, &l.domains, l.https_upgrade, l.route_all))
         };
         return if target.starts_with("/gecit.pac") || target.starts_with("/proxy.pac") {
             respond(&mut client, "200 OK", "application/x-ns-proxy-autoconfig", &pac).await

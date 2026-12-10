@@ -31,7 +31,7 @@ Geçit aynı işi tek bir exe ile yapıyor:
 | Yönetici izni | Gerekli | Gerekmez |
 | Doğru yöntemi bulmak | blockcheck: 2–50 dakika | Otomatik test: ~1 saniye |
 | Discord'a müdahale | `version.dll` (drover) Discord klasörüne kopyalanır | Hiçbir dosyaya dokunmaz |
-| Etkilenen trafik | Yönteme göre tüm sistem | Yalnızca listedeki siteler |
+| Hangi siteler | ByeDPI tüneliyle tüm siteler | Tüm siteler (varsayılan) ya da yalnızca bir liste; liste tutman gerekmez |
 | Kapatınca | Servisleri ayrıca kaldırmak gerekir | Her şey eski haline döner |
 | Arayüz | Yöntem başına bir sekme, kurulum düğmeleri | Material UI: canlı panel, Discord erişim durumu, geçen sitelerin listesi, açık/koyu tema |
 | Arka planda | Windows servisi | Bildirim alanı simgesi (Başlat/Durdur/Çık) |
@@ -46,8 +46,10 @@ Geçit aynı işi tek bir exe ile yapıyor:
    güncellemede aynı yere yazar. Kaldırınca Windows proxy ayarını ve "Windows açılınca başlat"ı geri alır.
    Kurulum istemiyorsan aynı sayfadaki **`gecit-<sürüm>-portable.exe`** tek başına çalışır.
    (İmzalı değil; SmartScreen uyarırsa **Ek bilgi → Yine de çalıştır**.)
-2. Geçit kendini test eder, işe yarayan yöntemi seçer ve Windows'un proxy ayarını yalnızca listedeki
-   siteler (Discord, Roblox, Wattpad…) için kendine yönlendirir.
+2. Geçit kendini test eder, işe yarayan yöntemi seçer ve Windows'un proxy ayarını kendine yönlendirir.
+   Varsayılan olarak **her site** Geçit'ten geçer (yerel ağ hariç), SplitWire'daki ByeDPI tüneli gibi;
+   site eklemen gerekmez. Engelli olmayan siteler eskisi gibi açılır. İstersen **Siteler** sayfasından
+   "Yalnızca listedeki siteler"e geçip Discord, Roblox, Wattpad gibi hazır listelerle çalışabilirsin.
 3. Tarayıcıda discord.com açılır. Discord uygulaması için **Discord → Geçit ile yeniden başlat**.
 
 Pencereyi kapatınca Geçit bildirim alanında çalışmaya devam eder; simgeye tıklayınca geri gelir. Simgeye
@@ -118,8 +120,11 @@ dokunmadan aktarır; şifreli trafiği okuyamaz.
   duyarlı değildir, ama filtre bunu yakalamaz.
 - **DNS**: adlar Cloudflare ve Google DNS'ine IP adresi üzerinden **DNS over HTTPS** ile sorulur;
   servis sağlayıcının DNS'i araya giremez.
-- **Yalnızca listedeki siteler**: Windows'un "kurulum betiği kullan" (PAC) ayarı Geçit'in PAC
-  dosyasına yönlendirilir. Diğer trafiğe hiç dokunulmaz.
+- **Sistem proxy ayarı**: Windows'un "kurulum betiği kullan" (PAC) ayarı Geçit'in PAC dosyasına
+  yönlendirilir. "Tüm siteler" modunda yerel ağ dışındaki her adres Geçit'ten geçer; "Yalnızca
+  listedeki siteler" modunda yalnızca listedekiler. Bölünmüş ClientHello geçerli TLS olduğu için engelli
+  olmayan siteler etkilenmez; ölçümde Google, GitHub, YouTube ve Wikipedia Geçit üzerinden normal açıldı,
+  büyük bir indirme de aynı hızda geldi.
 
 Dört yöntem var ve Geçit her açılışta hepsini aynı anda dener:
 
@@ -227,11 +232,13 @@ small Rust program: no services, drivers, DLL injection or administrator rights.
   plain HTTP, and resolves names over DNS over HTTPS.
 - Tests four strategies against Discord's API, gateway and CDN at once on every start (about a
   second, versus minutes for blockcheck) and uses the one that works.
-- Points Windows' proxy setting (a PAC file) at itself for listed sites only, and restores it on exit.
+- Points Windows' proxy setting (a PAC file) at itself for every site by default, like SplitWire's ByeDPI
+  tunnel, with no list to keep (local addresses go directly); a "listed sites only" mode is still there.
+  Restores the setting on exit.
   Browsers and Discord follow it; **Discord → Restart with Geçit** also starts Discord with
   `--proxy-server`.
 - A Material UI window (Tauri 2 + React): live dashboard with per-service reachability, the sites that
-  went through Geçit, strategy results, a site list with presets, light and dark themes, Turkish and English,
+  went through Geçit, strategy results, a site list with presets, light and dark themes, Turkish, English, Russian and Spanish,
   and a notification-area icon.
 - HTTP → HTTPS upgrade: Türk Telekom throttles plain HTTP downloads (0.31 MB/s measured, 62 MB/s for the
   same file over HTTPS). Geçit fetches `http://` downloads from the same server over HTTPS (71 MB/s through

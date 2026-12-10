@@ -26,6 +26,8 @@ pub struct Live {
     pub domains: Vec<String>,
     /// Fetch `http://` downloads over HTTPS (see [`upgrade`]).
     pub https_upgrade: bool,
+    /// The PAC file sends every site through Geçit, not only the listed ones.
+    pub route_all: bool,
 }
 
 /// One site's traffic through Geçit since it started.
@@ -180,32 +182,36 @@ pub fn normalize_domain(line: &str) -> Option<String> {
     (!d.is_empty() && d.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.')).then_some(d)
 }
 
-/// The PAC file: the listed sites (and their subdomains) through Geçit,
-/// straight to the site when Geçit isn't running, everything else direct.
-/// With `http_too`, every plain `http://` address goes through Geçit as well
-/// (to be fetched over HTTPS), except local ones.
-pub fn pac(port: u16, domains: &[String], http_too: bool) -> String {
-    let list = domains.iter().map(|d| format!("\"{d}\"")).collect::<Vec<_>>().join(", ");
-    let http_rule = if http_too {
-        format!(
-            "\x20 if (url.substring(0, 5) === \"http:\" && !isPlainHostName(host) && !shExpMatch(host, \"*.local\") && !shExpMatch(host, \"localhost\")\n\
-             \x20     && !shExpMatch(host, \"127.*\") && !shExpMatch(host, \"10.*\") && !shExpMatch(host, \"192.168.*\") && !shExpMatch(host, \"172.1[6-9].*\")\n\
-             \x20     && !shExpMatch(host, \"172.2?.*\") && !shExpMatch(host, \"172.3[01].*\") && !shExpMatch(host, \"169.254.*\")) return \"PROXY 127.0.0.1:{port}; DIRECT\";\n"
-        )
+/// Local addresses (this PC, the home network) never go through Geçit.
+const PAC_LOCAL: &str = r#"  if (isPlainHostName(host) || host === "localhost" || shExpMatch(host, "*.local")
+      || shExpMatch(host, "127.*") || shExpMatch(host, "10.*") || shExpMatch(host, "192.168.*") || shExpMatch(host, "169.254.*")
+      || shExpMatch(host, "172.1[6-9].*") || shExpMatch(host, "172.2?.*") || shExpMatch(host, "172.3[01].*")) return "DIRECT";
+"#;
+
+/// The PAC file. `all`: every site goes through Geçit (local addresses
+/// aside), as SplitWire's ByeDPI tunnel did; the split ClientHello is valid
+/// TLS, so sites that aren't blocked open as before. Otherwise only the
+/// listed sites (and their subdomains) do, plus every `http://` address when
+/// `http_too` (to be fetched over HTTPS). Either way an address goes directly
+/// when Geçit isn't running.
+pub fn pac(port: u16, domains: &[String], http_too: bool, all: bool) -> String {
+    let via = format!("PROXY 127.0.0.1:{port}; DIRECT");
+    let mut body = String::from("  host = host.toLowerCase();\n");
+    body.push_str(PAC_LOCAL);
+    if all {
+        body.push_str(&format!("  return \"{via}\";\n"));
     } else {
-        String::new()
-    };
+        if http_too {
+            body.push_str(&format!("  if (url.substring(0, 5) === \"http:\") return \"{via}\";\n"));
+        }
+        let list = domains.iter().map(|d| format!("\"{d}\"")).collect::<Vec<_>>().join(", ");
+        body.push_str(&format!(
+            "  var sites = [{list}];\n  for (var i = 0; i < sites.length; i++) {{\n    if (host === sites[i] || dnsDomainIs(host, \".\" + sites[i])) return \"{via}\";\n  }}\n  return \"DIRECT\";\n"
+        ));
+    }
+    let scope = if all { "every site goes through" } else { "only the listed sites go through" };
     format!(
-        "// Geçit {}: only these sites go through 127.0.0.1:{port}; everything else goes directly.\n\
-         function FindProxyForURL(url, host) {{\n\
-         \x20 host = host.toLowerCase();\n\
-         {http_rule}\
-         \x20 var sites = [{list}];\n\
-         \x20 for (var i = 0; i < sites.length; i++) {{\n\
-         \x20   if (host === sites[i] || dnsDomainIs(host, \".\" + sites[i])) return \"PROXY 127.0.0.1:{port}; DIRECT\";\n\
-         \x20 }}\n\
-         \x20 return \"DIRECT\";\n\
-         }}\n",
+        "// Geçit {}: {scope} 127.0.0.1:{port}; local addresses go directly.\nfunction FindProxyForURL(url, host) {{\n{body}}}\n",
         env!("CARGO_PKG_VERSION")
     )
 }
@@ -227,13 +233,18 @@ mod tests {
 
     #[test]
     fn pac_lists_the_sites() {
-        let p = pac(10801, &["discord.com".into(), "discord.gg".into()], false);
+        let p = pac(10801, &["discord.com".into(), "discord.gg".into()], false, false);
         assert!(p.contains("\"discord.com\", \"discord.gg\""));
         assert!(p.contains("PROXY 127.0.0.1:10801; DIRECT"));
         assert!(p.contains("function FindProxyForURL"));
         assert!(!p.contains("url.substring"));
-        let p = pac(10801, &[], true);
+        let p = pac(10801, &[], true, false);
         assert!(p.contains("url.substring(0, 5) === \"http:\""));
         assert!(p.contains("192.168.*"));
+        // Every site: no list, local addresses still direct.
+        let p = pac(10801, &["discord.com".into()], true, true);
+        assert!(!p.contains("var sites"));
+        assert!(p.contains("return \"PROXY 127.0.0.1:10801; DIRECT\";"));
+        assert!(p.contains("return \"DIRECT\";"));
     }
 }

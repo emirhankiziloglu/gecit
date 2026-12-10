@@ -54,8 +54,6 @@ const ru: Record<string, string> = {
     "В этом Discord установлен drover из SplitWire-Turkey (version.dll), он направляет Discord в ByeDPI (127.0.0.1:1080). Чтобы использовать Geçit, нажмите «Удалить ByeDPI» в SplitWire.",
   "Start Geçit first.": "Сначала запустите Geçit.",
   "Browsers": "Браузеры",
-  "Chrome, Edge, Firefox, Opera, Brave and Vivaldi follow the system proxy setting. While it’s on, the sites on your list go through Geçit automatically.":
-    "Chrome, Edge, Firefox, Opera, Brave и Vivaldi используют системный прокси. Пока он включён, сайты из вашего списка идут через Geçit автоматически.",
   "System proxy setting on": "Системный прокси включён",
   "System proxy setting off": "Системный прокси выключен",
   "Turn on in Settings": "Включить в настройках",
@@ -143,8 +141,6 @@ const ru: Record<string, string> = {
     "Система DPI провайдера смотрит на имя сервера (SNI) в первом сообщении TLS-соединения и обрывает соединение, если видит Discord. Geçit разрезает это сообщение посередине имени. Система DPI не видит имя целиком, а Discord получает сообщение полностью. Шифрование не затрагивается, и Geçit не может читать ваш трафик.",
   "Connection": "Подключение",
   "Use the system proxy setting": "Использовать системный прокси",
-  "Browsers and Discord use Geçit for the sites on your list. The setting goes back when Geçit closes. On a Mac, macOS may ask for your password the first time.":
-    "Браузеры и Discord используют Geçit для сайтов из вашего списка. При закрытии Geçit настройка возвращается как было. На Mac при первом включении macOS может запросить пароль.",
   "Encrypted DNS (DNS over HTTPS)": "Зашифрованный DNS (DNS over HTTPS)",
   "Names are looked up through Cloudflare and Google over an encrypted connection instead of your ISP’s DNS, which also gets around DNS blocking.":
     "Имена запрашиваются у Cloudflare и Google по зашифрованному соединению, а не у DNS провайдера. Так обходится и блокировка через DNS.",
@@ -203,6 +199,18 @@ const ru: Record<string, string> = {
   "The app, the web version, voice connections, pictures and invite links": "Приложение, веб-версия, голосовые подключения, изображения и ссылки-приглашения",
   "roblox.com in the browser and its pictures": "roblox.com в браузере и его изображения",
   "Stories and reading": "Истории и чтение",
+  "Every site goes through Geçit, so there’s no list to keep. Local network addresses connect directly.": "Все сайты идут через Geçit, список вести не нужно. Адреса локальной сети подключаются напрямую.",
+  "Which sites go through Geçit?": "Какие сайты пускать через Geçit?",
+  "Every site": "Все сайты",
+  "Like SplitWire’s ByeDPI tunnel: every site goes through Geçit, blocked or not, and you keep no list. Sites that aren’t blocked open as before.": "Как туннель ByeDPI в SplitWire: все сайты, заблокированные или нет, идут через Geçit, и список вести не нужно. Незаблокированные сайты открываются как раньше.",
+  "Only the sites on a list": "Только сайты из списка",
+  "Only the sites you add to the list below go through Geçit.": "Через Geçit идут только сайты, которые вы добавите в список ниже.",
+  "Every site now goes through Geçit": "Теперь все сайты идут через Geçit",
+  "Only the sites on the list go through Geçit now": "Теперь через Geçit идут только сайты из списка",
+  "Every site goes through Geçit: blocked ones open, the rest work as before.": "Все сайты идут через Geçit: заблокированные открываются, остальные работают как раньше.",
+  "On for every site": "Включён для всех сайтов",
+  "Chrome, Edge, Firefox, Opera, Brave and Vivaldi follow the system proxy setting. While it’s on, the sites you chose on the Sites page go through Geçit automatically.": "Chrome, Edge, Firefox, Opera, Brave и Vivaldi используют системный прокси. Пока он включён, сайты, выбранные на странице «Сайты», идут через Geçit автоматически.",
+  "Browsers, Discord and other programs that follow the proxy setting use Geçit; you choose which sites on the Sites page. The setting goes back when Geçit closes. On a Mac, macOS may ask for your password the first time.": "Браузеры, Discord и другие программы, которые используют системный прокси, работают через Geçit; какие сайты пускать, выбирается на странице «Сайты». При закрытии Geçit настройка возвращается как было. На Mac при первом включении macOS может запросить пароль.",
 };
 
 export default ru;

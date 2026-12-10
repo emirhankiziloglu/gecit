@@ -153,8 +153,8 @@ export default function Apps({ state, go }: PageProps) {
         <Section
           title={t('Tarayıcılar', 'Browsers')}
           description={t(
-            'Chrome, Edge, Firefox, Opera, Brave ve Vivaldi sistem proxy ayarını izler. Ayar açıkken listedeki siteler kendiliğinden Geçit’ten geçer.',
-            'Chrome, Edge, Firefox, Opera, Brave and Vivaldi follow the system proxy setting. While it’s on, the sites on your list go through Geçit automatically.',
+            'Chrome, Edge, Firefox, Opera, Brave ve Vivaldi sistem proxy ayarını izler. Ayar açıkken Siteler sayfasında seçtiğin siteler kendiliğinden Geçit’ten geçer.',
+            'Chrome, Edge, Firefox, Opera, Brave and Vivaldi follow the system proxy setting. While it’s on, the sites you chose on the Sites page go through Geçit automatically.',
           )}
         >
           <Stack direction="row" sx={{ alignItems: 'center', gap: 2 }}>

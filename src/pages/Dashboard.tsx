@@ -85,7 +85,9 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
         title={t('Panel', 'Dashboard')}
         subtitle={
           state.running
-            ? t('Discord ve listedeki siteler Geçit’ten geçiyor, diğer trafiğe dokunulmuyor.', 'Discord and the sites on your list go through Geçit. Everything else connects directly.')
+            ? state.route_all
+              ? t('Her site Geçit’ten geçiyor; engelli olanlar açılıyor, diğerleri eskisi gibi çalışıyor.', 'Every site goes through Geçit: blocked ones open, the rest work as before.')
+              : t('Discord ve listedeki siteler Geçit’ten geçiyor, diğer trafiğe dokunulmuyor.', 'Discord and the sites on your list go through Geçit. Everything else connects directly.')
             : t('Geçit durduruldu: engelli siteler açılmaz.', 'Geçit is stopped: blocked sites won’t open.')
         }
         actions={
@@ -134,7 +136,7 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
             </KeyValue>
             <KeyValue label={t('Sistem proxy ayarı', 'System proxy setting')}>
               {state.proxy_on ? (
-                <StatusBadge status="success">{t('Listedeki siteler için açık', 'On for listed sites')}</StatusBadge>
+                <StatusBadge status="success">{state.route_all ? t('Tüm siteler için açık', 'On for every site') : t('Listedeki siteler için açık', 'On for listed sites')}</StatusBadge>
               ) : (
                 <Link component="button" onClick={() => go('settings')} sx={{ fontWeight: 600 }}>
                   {t('Kapalı — aç', 'Off — turn on')}
