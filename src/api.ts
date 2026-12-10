@@ -53,8 +53,12 @@ export interface GecitState {
   language: 'tr' | 'en' | 'ru' | 'es';
   theme: 'system' | 'light' | 'dark';
   domains: string[];
+  /** Sites that never go through Geçit. */
+  excluded: string[];
   default_domains: string[];
   pac_url: string;
+  /** When Discord was last started through Geçit (ms), if it was. */
+  discord_restarted_at: number | null;
   stats: { total: number; active: number; failed: number; up: number; down: number; hosts: HostStat[] };
   probe: {
     running: boolean;
@@ -71,6 +75,19 @@ export interface Warp {
   connected: boolean;
   state: string;
   reason: string | null;
+}
+
+/** One site tried every way ("Site açılmıyor mu?"). */
+export interface SiteTest {
+  host: string;
+  resolved: boolean;
+  direct: 'ok' | 'blocked' | 'offline';
+  /** Ways that got an answer, fastest first: [strategy, ms]. */
+  works: [Strategy, number][];
+  current_works: boolean;
+  /** Goes through Geçit as things are set. */
+  routed: boolean;
+  excluded: boolean;
 }
 
 export interface DiscordInstall {
@@ -108,7 +125,22 @@ export const api = {
   quit: () => call<void>('quit'),
   checkUpdate: () => call<void>('check_update'),
   installUpdate: () => call<void>('install_update'),
+  testSite: (site: string) => call<SiteTest>('test_site', { site }),
 };
+
+/** Discord's domains (as in the preset): traffic to them is Discord's. */
+export const DISCORD_DOMAINS = ['discord.com', 'discordapp.com', 'discordapp.net', 'discord.gg', 'discord.media', 'discordcdn.com', 'discord.dev', 'discord.new', 'discord.gift', 'discordstatus.com', 'dis.gd'];
+
+/** The last time Discord traffic went through Geçit (ms), if it did. */
+export function lastDiscordTraffic(hosts: HostStat[]): number | null {
+  const times = hosts
+    .filter((h) => {
+      const name = h.host.replace(/:\d+$/, '');
+      return DISCORD_DOMAINS.some((d) => name === d || name.endsWith(`.${d}`));
+    })
+    .map((h) => h.last);
+  return times.length ? Math.max(...times) : null;
+}
 
 /** The backend's state, read every `ms`; `refresh` reads it now. */
 export function useGecit(ms = 1000) {
@@ -134,7 +166,7 @@ export function useGecit(ms = 1000) {
 
 const now = Date.now();
 const mockState: GecitState = {
-  version: '0.9.0',
+  version: '0.10.0',
   platform: 'windows',
   running: true,
   port: 10801,
@@ -149,10 +181,12 @@ const mockState: GecitState = {
   autostart: false,
   close_to_tray: true,
   auto_update: true,
-  update: { status: 'idle', latest: '0.9.1', page: 'https://github.com/emirhankiziloglu/gecit/releases/latest', progress: null, error: null, checked_at: now - 60_000, can_install: true },
+  update: { status: 'idle', latest: '0.10.1', page: 'https://github.com/emirhankiziloglu/gecit/releases/latest', progress: null, error: null, checked_at: now - 60_000, can_install: true },
   language: 'tr',
   theme: 'system',
   domains: ['discord.com', 'discordapp.com', 'discordapp.net', 'discord.gg', 'discord.media', 'discordcdn.com', 'roblox.com', 'rbxcdn.com', 'wattpad.com'],
+  excluded: ['isbank.com.tr'],
+  discord_restarted_at: now - 300_000,
   default_domains: ['discord.com', 'discordapp.com', 'discordapp.net', 'discord.gg', 'discord.media', 'discordcdn.com', 'discord.dev', 'discord.new', 'discord.gift', 'discordstatus.com', 'dis.gd', 'roblox.com', 'rbxcdn.com', 'rbx.com', 'wattpad.com'],
   pac_url: 'http://127.0.0.1:10801/gecit.pac?v=f5c1be20',
   stats: {
@@ -217,6 +251,20 @@ async function mock<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
     }
     case 'get_warp':
       return { installed: true, connected: false, state: 'Disconnected', reason: 'Manual Disconnection' } as T;
+    case 'test_site': {
+      const site = String((args as { site: string }).site).toLowerCase();
+      await new Promise((r) => window.setTimeout(r, 900));
+      const blocked = /discord|roblox|wattpad|temizmama/.test(site);
+      return {
+        host: site.replace(/^https?:\/\//, '').split('/')[0],
+        resolved: !site.includes('yok'),
+        direct: blocked ? 'blocked' : 'ok',
+        works: site.includes('ip') ? [] : [['tlsrec-sni', 58], ['tlsrec-sni-one-segment', 61]],
+        current_works: !site.includes('ip'),
+        routed: !mockState.excluded.some((d) => site.endsWith(d)),
+        excluded: mockState.excluded.some((d) => site.endsWith(d)),
+      } as T;
+    }
     case 'get_discord':
       return [{ name: 'Discord', path: 'C:\\Users\\you\\AppData\\Local\\Discord', running: true, drover: false }] as T;
   }

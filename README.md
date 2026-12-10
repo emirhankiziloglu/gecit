@@ -37,7 +37,7 @@ Geçit aynı işi tek bir exe ile yapıyor:
 | Arka planda | Windows servisi | Bildirim alanı simgesi (Başlat/Durdur/Çık) |
 | Çalışıp çalışmadığını görmek | Yok | API, gateway ve CDN için tek tek "Erişilebilir · 58 ms" |
 | Yavaşlatılan HTTP indirmeleri | Yalnızca WireSock/WARP tüneliyle | HTTP → HTTPS yükseltme: ölçümde 0,3 MB/s → 71 MB/s |
-| Proxy'ye uymayan programlar, sesli sohbet | WireSock kurulumu | Panel'den tek tıkla Cloudflare WARP |
+| Proxy'ye uymayan programlar, sesli sohbet | WireSock kurulumu | Uygulamalar'dan tek tıkla Cloudflare WARP |
 
 ## Kullanım
 
@@ -66,13 +66,17 @@ kurmadan önce sorar. Kapatmak için **Ayarlar → Güncellemeler**.
 
 Geçit'in sayfaları:
 
-- **Panel:** Geçit açık mı, Discord'un üç servisine ulaşılıyor mu, hangi siteler Geçit'ten geçti ve ne kadar
-  veri aktı.
-- **Yöntem:** dört yöntem ve her birinin bu bağlantıdaki test sonucu. İstediğini seçebilir ya da en iyisini
-  otomatik seçtirebilirsin.
-- **Siteler:** Discord, Roblox ve Wattpad için hazır listeler. Kendi alan adlarını da ekleyebilirsin.
-- **Uygulamalar:** Discord'u Geçit ile başlatma, tarayıcıların durumu, diğer uygulamalar için proxy adresleri.
-- **Ayarlar:** Windows proxy ayarı, şifreli DNS, port, Windows ile başlatma, tema, dil, kayıtlar.
+- **Durum:** tek cümlelik cevap (Geçit çalışıyor · Discord erişilebilir) ve bir şey ters gidiyorsa yapılacak
+  tek şey (Başlat, çalışan yönteme geç, WARP…). Altında Discord'un üç servisi; bağlantı ayrıntıları kapalı
+  durur, açınca hangi sitelerin Geçit'ten geçtiği aranabilir.
+- **Siteler:** **Bir site açılmıyor mu?** Adresini yaz; Geçit onu her yolla dener, doğrudan engelli mi, hangi
+  yöntem açıyor söyler ve gerekeni önerir (listeye ekle, yönteme geç, WARP). Tüm siteler modunda
+  **Geçit'ten geçmesin** listesi (banka, iş VPN'i, sorun çıkaran site); liste modunda hazır listeler ve kendi
+  alan adların.
+- **Uygulamalar:** Discord'u Geçit ile başlatma (ne zaman başlatıldığı ve trafiğinin Geçit'ten geçtiği
+  görünür), WARP, elle bağlamak için proxy adresleri.
+- **Ayarlar:** yöntem (kullanılan, çalışıyor mu, dört yol ve sonuçları **Ayrıntılar**'da), Windows proxy
+  ayarı, şifreli DNS, port, başlangıç, tema, dil, güncellemeler, kayıtlar.
 
 > SplitWire-Turkey'in **ByeDPI DLL** kurulumu varsa, Discord klasöründeki `version.dll` Discord'u hâlâ
 > ByeDPI'a (127.0.0.1:1080) gönderir. Geçit bunu fark edip uyarır. Geçit'i kullanmak için SplitWire'da
@@ -191,14 +195,14 @@ boyunca yeniden denemez. Yalnızca GET ve HEAD istekleri yükseltilir; kaldığ�
 
 Windows proxy ayarı açıkken tüm `http://` adresleri (yerel ağ hariç) Geçit'ten geçer. Windows proxy
 ayarına uymayan programlar (bazı oyun başlatıcıları gibi) bundan yararlanamaz; onlara Geçit'i HTTP ya da
-SOCKS5 proxy olarak elle verebilirsin. Panel'deki listede yükseltilen siteler "HTTPS'e yükseltildi"
+SOCKS5 proxy olarak elle verebilirsin. Durum → Bağlantı ayrıntıları listesinde yükseltilen siteler "HTTPS'e yükseltildi"
 etiketiyle görünür. **Ayarlar → HTTP indirmelerini HTTPS'e yükselt** ile kapatılabilir.
 
 ## WARP: tüm trafik şifreli
 
 Bazı programlar (oyun başlatıcıları gibi) Windows proxy ayarına hiç bakmaz; sesli sohbetin sesi (UDP) de
 proxy'den geçmez. Bunlar için Geçit, bilgisayarında kurulu Cloudflare WARP uygulamasını kullanır:
-Panel'deki **WARP** kartından ya da bildirim alanı simgesinin menüsünden tek tıkla bağlanır ve kesilir.
+Uygulamalar'daki **WARP** kartından ya da bildirim alanı simgesinin menüsünden tek tıkla bağlanır ve kesilir.
 Sürücü kurmaz, yönetici izni istemez; tüneli Cloudflare'in kendi uygulaması kurar. WARP kurulu değilse
 kart indirme bağlantısını gösterir ([one.one.one.one](https://one.one.one.one/), ücretsiz).
 
@@ -288,7 +292,9 @@ small Rust program: no services, drivers, DLL injection or administrator rights.
   Restores the setting on exit.
   Browsers and Discord follow it; **Discord → Restart with Geçit** also starts Discord with
   `--proxy-server`.
-- A Material UI window (Tauri 2 + React): live dashboard with per-service reachability, the sites that
+- A site test ("A site won't open?": tried every way, with the next step) and, in all-sites mode, a list of
+  sites that never go through Geçit (a bank, a work VPN).
+- A Material UI window (Tauri 2 + React): a status page with a one-line verdict, per-service reachability, the sites that
   went through Geçit, strategy results, a site list with presets, light and dark themes, Turkish, English, Russian and Spanish,
   and a notification-area icon.
 - HTTP → HTTPS upgrade: Türk Telekom throttles plain HTTP downloads (0.31 MB/s measured, 62 MB/s for the

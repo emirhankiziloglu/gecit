@@ -24,6 +24,8 @@ pub struct Live {
     pub strategy: Strategy,
     /// The sites the PAC file sends through Geçit.
     pub domains: Vec<String>,
+    /// Sites that go directly, never through Geçit.
+    pub excluded: Vec<String>,
     /// Fetch `http://` downloads over HTTPS (see [`upgrade`]).
     pub https_upgrade: bool,
     /// The PAC file sends every site through Geçit, not only the listed ones.
@@ -35,9 +37,19 @@ impl Live {
     /// subdomain of one), rather than any other site that reaches it (all
     /// sites mode, or programs that use the manual proxy for everything).
     pub fn listed(&self, host: &str) -> bool {
-        let host = host.trim_end_matches('.').to_ascii_lowercase();
-        self.domains.iter().any(|d| host == *d || host.strip_suffix(d.as_str()).is_some_and(|sub| sub.ends_with('.')))
+        covered(&self.domains, host)
     }
+
+    /// Whether `host` is one of the excluded sites (or a subdomain of one).
+    pub fn excluded(&self, host: &str) -> bool {
+        covered(&self.excluded, host)
+    }
+}
+
+/// Whether `host` is one of `sites` or a subdomain of one.
+pub fn covered(sites: &[String], host: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    sites.iter().any(|d| host == *d || host.strip_suffix(d.as_str()).is_some_and(|sub| sub.ends_with('.')))
 }
 
 /// After a strategy change: what worked for a server with the old one goes.
@@ -209,10 +221,16 @@ const PAC_LOCAL: &str = r#"  if (isPlainHostName(host) || host === "localhost" |
 /// listed sites (and their subdomains) do, plus every `http://` address when
 /// `http_too` (to be fetched over HTTPS). Either way an address goes directly
 /// when Geçit isn't running.
-pub fn pac(port: u16, domains: &[String], http_too: bool, all: bool) -> String {
+pub fn pac(port: u16, domains: &[String], excluded: &[String], http_too: bool, all: bool) -> String {
     let via = format!("PROXY 127.0.0.1:{port}; DIRECT");
     let mut body = String::from("  host = host.toLowerCase().replace(/\\.$/, \"\");\n");
     body.push_str(PAC_LOCAL);
+    if !excluded.is_empty() {
+        let list = excluded.iter().map(|d| format!("\"{d}\"")).collect::<Vec<_>>().join(", ");
+        body.push_str(&format!(
+            "  var direct = [{list}];\n  for (var j = 0; j < direct.length; j++) {{\n    if (host === direct[j] || dnsDomainIs(host, \".\" + direct[j])) return \"DIRECT\";\n  }}\n"
+        ));
+    }
     if all {
         body.push_str(&format!("  return \"{via}\";\n"));
     } else {
@@ -248,16 +266,17 @@ mod tests {
 
     #[test]
     fn pac_lists_the_sites() {
-        let p = pac(10801, &["discord.com".into(), "discord.gg".into()], false, false);
+        let p = pac(10801, &["discord.com".into(), "discord.gg".into()], &[], false, false);
         assert!(p.contains("\"discord.com\", \"discord.gg\""));
         assert!(p.contains("PROXY 127.0.0.1:10801; DIRECT"));
         assert!(p.contains("function FindProxyForURL"));
         assert!(!p.contains("url.substring"));
-        let p = pac(10801, &[], true, false);
+        let p = pac(10801, &[], &[], true, false);
         assert!(p.contains("url.substring(0, 5) === \"http:\""));
         assert!(p.contains("192.168.*"));
         // Every site: no list, local addresses still direct.
-        let p = pac(10801, &["discord.com".into()], true, true);
+        let p = pac(10801, &["discord.com".into()], &["bank.com.tr".into()], true, true);
+        assert!(p.contains("\"bank.com.tr\"") && p.find("direct").unwrap() < p.find("return \"PROXY").unwrap());
         assert!(!p.contains("var sites"));
         assert!(p.contains("return \"PROXY 127.0.0.1:10801; DIRECT\";"));
         assert!(p.contains("return \"DIRECT\";"));

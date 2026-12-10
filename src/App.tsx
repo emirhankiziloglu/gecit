@@ -2,22 +2,20 @@ import AppsRounded from '@mui/icons-material/AppsRounded';
 import PublicRounded from '@mui/icons-material/PublicRounded';
 import SettingsRounded from '@mui/icons-material/SettingsRounded';
 import SpaceDashboardRounded from '@mui/icons-material/SpaceDashboardRounded';
-import TuneRounded from '@mui/icons-material/TuneRounded';
 import { Alert, Box, CircularProgress, Link, List, ListItemButton, Snackbar, Stack, Typography } from '@mui/material';
 import { useColorScheme } from '@mui/material/styles';
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, AUTHOR_URL, inTauri, useGecit, type GecitState } from './api';
 import { LangContext, useT } from './i18n';
 import { IconBox, Logo, StatusBadge } from './kit';
 import Apps from './pages/Apps';
 import Dashboard from './pages/Dashboard';
-import Method from './pages/Method';
 import Settings from './pages/Settings';
 import Sites from './pages/Sites';
 import TitleBar from './TitleBar';
 import UpdateBanner from './UpdateBanner';
 
-export type Page = 'dashboard' | 'method' | 'sites' | 'apps' | 'settings';
+export type Page = 'dashboard' | 'sites' | 'apps' | 'settings';
 
 /** What every page gets: the state, a way to read it again now, and feedback. */
 export interface PageProps {
@@ -31,8 +29,7 @@ const NotifyContext = createContext<Notify>(() => {});
 export const useNotify = () => useContext(NotifyContext);
 
 const NAV: { page: Page; icon: ReactNode; tr: string; en: string }[] = [
-  { page: 'dashboard', icon: <SpaceDashboardRounded />, tr: 'Panel', en: 'Dashboard' },
-  { page: 'method', icon: <TuneRounded />, tr: 'Yöntem', en: 'Method' },
+  { page: 'dashboard', icon: <SpaceDashboardRounded />, tr: 'Durum', en: 'Status' },
   { page: 'sites', icon: <PublicRounded />, tr: 'Siteler', en: 'Sites' },
   { page: 'apps', icon: <AppsRounded />, tr: 'Uygulamalar', en: 'Apps' },
   { page: 'settings', icon: <SettingsRounded />, tr: 'Ayarlar', en: 'Settings' },
@@ -107,6 +104,11 @@ function Sidebar({ page, go, state }: { page: Page; go: (p: Page) => void; state
 export default function App() {
   const { state, failed, refresh } = useGecit(1000);
   const [page, setPage] = useState<Page>('dashboard');
+  // Every page opens at its top (they share one scrolling area).
+  const mainRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    mainRef.current?.scrollTo({ top: 0 });
+  }, [page]);
   const [toast, setToast] = useState<{ message: string; tone: 'info' | 'error'; key: number } | null>(null);
   const { setMode, mode, systemMode } = useColorScheme();
   const notify = useCallback<Notify>((message, tone = 'info') => setToast({ message, tone, key: Date.now() }), []);
@@ -141,6 +143,7 @@ export default function App() {
           <TitleBar platform={state.platform} />
           <Box
             component="main"
+            ref={mainRef}
             sx={(theme) => ({
               flex: 1,
               minHeight: 0,
@@ -153,9 +156,8 @@ export default function App() {
             })}
           >
             <Box sx={{ maxWidth: 1040, mx: 'auto', px: { xs: 2, md: 4 }, py: 4 }}>
-              <UpdateBanner state={state} refresh={refresh} />
+              {page === 'dashboard' && <UpdateBanner state={state} refresh={refresh} />}
               {page === 'dashboard' && <Dashboard {...props} />}
-              {page === 'method' && <Method {...props} />}
               {page === 'sites' && <Sites {...props} />}
               {page === 'apps' && <Apps {...props} />}
               {page === 'settings' && <Settings {...props} />}

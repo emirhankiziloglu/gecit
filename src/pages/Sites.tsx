@@ -1,12 +1,24 @@
 import AddRounded from '@mui/icons-material/AddRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
-import { Box, Button, Card, IconButton, Radio, Stack, TextField, Tooltip, Typography } from '@mui/material';
-import { useState } from 'react';
-import { api } from '../api';
+import {
+  Box,
+  Button,
+  Card,
+  CardContent,
+  CircularProgress,
+  IconButton,
+  Radio,
+  Stack,
+  TextField,
+  Tooltip,
+  Typography,
+} from '@mui/material';
+import { useState, type ReactNode } from 'react';
+import { api, type GecitState, type SiteTest } from '../api';
 import type { PageProps } from '../App';
 import { useNotify } from '../App';
-import { useT } from '../i18n';
-import { PageHeader, Section, StatusBadge, SwitchRow } from '../kit';
+import { strategyText, useLang, useT } from '../i18n';
+import { PageHeader, Section, StatusBadge, SwitchRow, type Status } from '../kit';
 
 const GROUPS: { id: string; name: string; tr: string; en: string; domains: string[] }[] = [
   {
@@ -27,39 +39,19 @@ function normalize(input: string): string | null {
   return /^[a-z0-9.-]+\.[a-z0-9-]+$/.test(d) ? d : null;
 }
 
-export default function Sites({ state, refresh }: PageProps) {
+export default function Sites({ state, refresh, go }: PageProps) {
   const t = useT();
   const notify = useNotify();
-  const [input, setInput] = useState('');
-  const [invalid, setInvalid] = useState(false);
-  const domains = state.domains;
 
-  const save = async (list: string[], message: string) => {
+  const save = async (key: 'domains' | 'excluded', list: string[], message: string) => {
     try {
-      await api.set('domains', list);
+      await api.set(key, list);
       notify(message);
     } catch (e) {
       notify(String(e), 'error');
     }
     await refresh();
   };
-
-  const add = async () => {
-    const d = normalize(input);
-    if (!d) {
-      setInvalid(true);
-      return;
-    }
-    setInput('');
-    setInvalid(false);
-    if (domains.includes(d)) {
-      notify(t('{site} zaten listede', '{site} is already on the list', { site: d }));
-      return;
-    }
-    await save([...domains, d], t('{site} eklendi', '{site} added', { site: d }));
-  };
-
-  const groupOf = (d: string) => GROUPS.find((g) => g.domains.includes(d));
 
   const setMode = async (all: boolean) => {
     try {
@@ -75,23 +67,14 @@ export default function Sites({ state, refresh }: PageProps) {
     <>
       <PageHeader
         title={t('Siteler', 'Sites')}
-        subtitle={
-          state.route_all
-            ? t('Her site Geçit’ten geçiyor, liste tutman gerekmiyor. Yerel ağ adresleri doğrudan gider.', 'Every site goes through Geçit, so there’s no list to keep. Local network addresses connect directly.')
-            : t('Yalnızca bu siteler (alt alan adlarıyla birlikte) Geçit’ten geçer. Geri kalan her şey her zamanki gibi doğrudan gider.', 'Only these sites and their subdomains go through Geçit. Everything else connects directly, as usual.')
-        }
-        actions={
-          state.route_all ? undefined : (
-            <Button variant="outlined" onClick={() => save(state.default_domains, t('Varsayılan liste geri yüklendi', 'Default list restored'))}>
-              {t('Varsayılana dön', 'Reset to default')}
-            </Button>
-          )
-        }
+        subtitle={t('Bir siteyi dene, hangi sitelerin Geçit’ten geçeceğini seç.', 'Try a site, and choose which sites go through Geçit.')}
       />
 
       <Stack sx={{ gap: 3 }}>
+        <SiteTester state={state} refresh={refresh} go={go} save={save} />
+
         <Card>
-          <Box sx={{ px: 3, pt: 3, pb: 1 }}>
+          <Box sx={{ px: 3, pt: 3, pb: 1.5 }}>
             <Typography variant="h6">{t('Hangi siteler Geçit’ten geçsin?', 'Which sites go through Geçit?')}</Typography>
           </Box>
           <Box role="radiogroup" aria-label={t('Hangi siteler Geçit’ten geçsin?', 'Which sites go through Geçit?')}>
@@ -99,15 +82,12 @@ export default function Sites({ state, refresh }: PageProps) {
               {
                 all: true,
                 title: t('Tüm siteler', 'Every site'),
-                desc: t(
-                  'SplitWire’daki ByeDPI tüneli gibi: engelli olsun olmasın her site Geçit’ten geçer, liste tutmazsın. Engelli olmayan siteler eskisi gibi açılır.',
-                  'Like SplitWire’s ByeDPI tunnel: every site goes through Geçit, blocked or not, and you keep no list. Sites that aren’t blocked open as before.',
-                ),
+                desc: t('Liste tutmazsın: engelli siteler açılır, diğerleri eskisi gibi çalışır.', 'No list to keep: blocked sites open, the rest work as before.'),
               },
               {
                 all: false,
-                title: t('Yalnızca listedeki siteler', 'Only the sites on a list'),
-                desc: t('Sadece aşağıdaki listeye eklediğin siteler Geçit’ten geçer.', 'Only the sites you add to the list below go through Geçit.'),
+                title: t('Yalnızca seçtiğim siteler', 'Only the sites I choose'),
+                desc: t('Geri kalan her şey Geçit’e hiç uğramadan bağlanır.', 'Everything else connects without going near Geçit.'),
               },
             ].map((o) => {
               const selected = state.route_all === o.all;
@@ -119,7 +99,7 @@ export default function Sites({ state, refresh }: PageProps) {
                   sx={(theme) => ({
                     gap: 1.5,
                     px: 3,
-                    py: 2,
+                    py: 1.75,
                     cursor: selected ? 'default' : 'pointer',
                     borderTop: '1px solid',
                     borderColor: 'line.main',
@@ -144,118 +124,329 @@ export default function Sites({ state, refresh }: PageProps) {
           </Box>
         </Card>
 
-        {!state.route_all && (
-        <>
-        <Section title={t('Hazır listeler', 'Presets')} description={t('Türkiye’de engellenen ve Geçit’in aşabildiği servisler.', 'Services blocked in Turkey that Geçit can get past.')}>
-          {GROUPS.map((g, i) => {
-            const listed = g.domains.filter((d) => domains.includes(d)).length;
-            const on = listed === g.domains.length;
-            const count =
-              listed > 0 && !on
-                ? t('{listed}/{total} alan adı listede, açarsan kalanlar da eklenir', '{listed} of {total} domains listed, turning this on adds the rest', { listed, total: g.domains.length })
-                : `${g.domains.length} ${t('alan adı', g.domains.length === 1 ? 'domain' : 'domains')}`;
-            return (
-              <SwitchRow
-                key={g.id}
-                title={g.name}
-                description={`${t(g.tr, g.en)} · ${count}`}
-                checked={on}
-                last={i === GROUPS.length - 1}
-                onChange={(v) =>
-                  save(
-                    v ? [...domains, ...g.domains.filter((d) => !domains.includes(d))] : domains.filter((d) => !g.domains.includes(d)),
-                    v ? t('{site} eklendi', '{site} added', { site: g.name }) : t('{site} kaldırıldı', '{site} removed', { site: g.name }),
-                  )
-                }
-              />
-            );
-          })}
-        </Section>
-
-        <Card>
-          <Box sx={{ px: 3, pt: 3, pb: 2 }}>
-            <Stack direction="row" sx={{ alignItems: 'baseline', gap: 1 }}>
-              <Typography variant="h6">{t('Tüm siteler', 'All sites')}</Typography>
-              <Typography sx={{ color: 'text.secondary' }} className="tabular-nums">
-                {domains.length}
-              </Typography>
-            </Stack>
-            <Stack
-              component="form"
-              direction="row"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void add();
-              }}
-              sx={{ gap: 1, mt: 2, alignItems: 'flex-start' }}
-            >
-              <TextField
-                value={input}
-                onChange={(e) => {
-                  setInput(e.target.value);
-                  setInvalid(false);
-                }}
-                placeholder={t('ornek.com', 'example.com')}
-                error={invalid}
-                helperText={invalid ? t('Bir alan adı yaz, örneğin ornek.com', 'Type a domain, for example example.com') : ' '}
-                slotProps={{ htmlInput: { 'aria-label': t('Eklenecek site', 'Site to add'), spellCheck: false } }}
-                sx={{ flex: 1, maxWidth: 420 }}
-              />
-              <Button type="submit" variant="outlined" startIcon={<AddRounded />} disabled={!input.trim()}>
-                {t('Ekle', 'Add')}
-              </Button>
-            </Stack>
-          </Box>
-          {domains.length === 0 ? (
-            <Box sx={{ px: 3, pb: 4 }}>
-              <Typography sx={{ fontWeight: 600 }}>{t('Liste boş', 'The list is empty')}</Typography>
-              <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5 }}>
-                {t('Hiçbir site Geçit’ten geçmiyor. Yukarıdan Discord’u aç ya da bir site ekle.', 'No site goes through Geçit. Turn on Discord above or add a site.')}
-              </Typography>
-            </Box>
-          ) : (
-            <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
-              {domains.map((d) => {
-                const g = groupOf(d);
+        {state.route_all ? (
+          <DomainList
+            title={t('Geçit’ten geçmesin', 'Keep out of Geçit')}
+            description={t(
+              'Bankan, iş VPN’inin adresleri ya da Geçit’ten geçince sorun çıkaran bir site: bunlar her zaman doğrudan bağlanır.',
+              'Your bank, your work VPN’s addresses, or a site that misbehaves through Geçit: these always connect directly.',
+            )}
+            items={state.excluded}
+            empty={t('İstisna yok; her site Geçit’ten geçiyor.', 'No exceptions: every site goes through Geçit.')}
+            onSave={(list, msg) => save('excluded', list, msg)}
+          />
+        ) : (
+          <>
+            <Section title={t('Hazır listeler', 'Presets')} description={t('Türkiye’de engellenen ve Geçit’in aşabildiği servisler.', 'Services blocked in Turkey that Geçit can get past.')}>
+              {GROUPS.map((g, i) => {
+                const listed = g.domains.filter((d) => state.domains.includes(d)).length;
+                const on = listed === g.domains.length;
                 return (
-                  <Stack
-                    component="li"
-                    key={d}
-                    direction="row"
-                    sx={{ alignItems: 'center', gap: 2, px: 3, py: 1.25, borderTop: '1px solid', borderColor: 'line.main' }}
-                  >
-                    <Typography sx={{ fontWeight: 500, flex: 1, minWidth: 0 }} className="selectable">
-                      {d}
-                    </Typography>
-                    <Typography variant="body2" sx={{ color: 'text.secondary', display: { xs: 'none', sm: 'block' } }}>
-                      *.{d}
-                    </Typography>
-                    {g ? <StatusBadge status="neutral">{g.name}</StatusBadge> : <StatusBadge status="info">{t('Senin eklediğin', 'Added by you')}</StatusBadge>}
-                    <Tooltip title={t('Kaldır', 'Remove')}>
-                      <IconButton
-                        size="small"
-                        aria-label={t('{site} sitesini kaldır', 'Remove {site}', { site: d })}
-                        onClick={() => save(domains.filter((x) => x !== d), t('{site} kaldırıldı', '{site} removed', { site: d }))}
-                      >
-                        <CloseRounded sx={{ fontSize: 18 }} />
-                      </IconButton>
-                    </Tooltip>
-                  </Stack>
+                  <SwitchRow
+                    key={g.id}
+                    title={g.name}
+                    description={t(g.tr, g.en)}
+                    checked={on}
+                    last={i === GROUPS.length - 1}
+                    onChange={(v) =>
+                      save(
+                        'domains',
+                        v ? [...state.domains, ...g.domains.filter((d) => !state.domains.includes(d))] : state.domains.filter((d) => !g.domains.includes(d)),
+                        v ? t('{site} eklendi', '{site} added', { site: g.name }) : t('{site} kaldırıldı', '{site} removed', { site: g.name }),
+                      )
+                    }
+                  />
                 );
               })}
-            </Box>
-          )}
-        </Card>
-        </>
+            </Section>
+            <DomainList
+              title={t('Seçtiğin siteler', 'Your sites')}
+              description={t('Bu siteler ve alt alan adları Geçit’ten geçer.', 'These sites and their subdomains go through Geçit.')}
+              items={state.domains}
+              empty={t('Liste boş: hiçbir site Geçit’ten geçmiyor. Yukarıdan Discord’u aç ya da bir site ekle.', 'The list is empty: no site goes through Geçit. Turn on Discord above or add a site.')}
+              tag={(d) => GROUPS.find((g) => g.domains.includes(d))?.name}
+              onSave={(list, msg) => save('domains', list, msg)}
+              reset={() => save('domains', state.default_domains, t('Varsayılan liste geri yüklendi', 'Default list restored'))}
+            />
+          </>
         )}
-
-        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-          {t('Sistem proxy ayarı bu adresi kullanıyor', 'The system proxy setting uses this address')}:{' '}
-          <Box component="span" className="selectable" sx={{ fontFamily: 'ui-monospace, Consolas, monospace' }}>
-            {state.pac_url}
-          </Box>
-        </Typography>
       </Stack>
     </>
+  );
+}
+
+/** "A site doesn't open": try one site every way and say what to do. */
+function SiteTester({
+  state,
+  go,
+  save,
+}: {
+  state: GecitState;
+  refresh: () => Promise<void>;
+  go: PageProps['go'];
+  save: (key: 'domains' | 'excluded', list: string[], message: string) => Promise<void>;
+}) {
+  const t = useT();
+  const lang = useLang();
+  const notify = useNotify();
+  const [input, setInput] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<SiteTest | null>(null);
+  const [invalid, setInvalid] = useState(false);
+
+  const test = async () => {
+    const site = normalize(input);
+    if (!site) {
+      setInvalid(true);
+      return;
+    }
+    setBusy(true);
+    setResult(null);
+    try {
+      setResult(await api.testSite(site));
+    } catch (e) {
+      notify(String(e), 'error');
+    }
+    setBusy(false);
+  };
+
+  // What was seen, and the next step.
+  let verdict: { status: Status; title: string; text: string; action?: ReactNode } | null = null;
+  if (result) {
+    const best = result.works[0];
+    const way = best ? `${strategyText(best[0], lang).name} · ${best[1]} ms` : '';
+    if (!result.resolved) {
+      verdict = { status: 'danger', title: t('Bu ad bulunamadı', 'This name wasn’t found'), text: t('Adresi kontrol et. Şifreli DNS de bu adı bulamadı.', 'Check the address. Encrypted DNS couldn’t find it either.') };
+    } else if (result.direct === 'ok') {
+      verdict = {
+        status: 'info',
+        title: t('Bu site bu bağlantıda engelli görünmüyor', 'This site doesn’t look blocked here'),
+        text: t(
+          'Doğrudan bağlantı cevap aldı. Yine açılmıyorsa site kapalı olabilir ya da kullandığın uygulama sistem proxy ayarına uymuyor olabilir; o durumda WARP işe yarar.',
+          'A direct connection got an answer. If it still won’t open, the site may be down, or the app you use may ignore the system proxy setting; WARP helps then.',
+        ),
+      };
+    } else if (result.works.length === 0) {
+      verdict = {
+        status: 'danger',
+        title: t('Geçit bu siteyi açamadı', 'Geçit couldn’t open this site'),
+        text:
+          result.direct === 'offline'
+            ? t('Siteye hiç bağlanılamadı: kapalı olabilir ya da adresleri engelli olabilir. WARP deneyebilirsin.', 'No connection at all: it may be down, or its addresses may be blocked. Try WARP.')
+            : t('Hiçbir yöntem cevap almadı; adresleri de engelli olabilir. WARP deneyebilirsin.', 'No method got an answer; its addresses may be blocked too. Try WARP.'),
+        action: (
+          <Button variant="outlined" onClick={() => go('apps')}>
+            {t('WARP’a git', 'Go to WARP')}
+          </Button>
+        ),
+      };
+    } else if (result.excluded) {
+      verdict = {
+        status: 'pending',
+        title: t('Engelli; Geçit açabilir ama bu site istisnalarda', 'Blocked; Geçit can open it, but it’s an exception'),
+        text: way,
+        action: (
+          <Button variant="outlined" onClick={() => save('excluded', state.excluded.filter((d) => result.host !== d && !result.host.endsWith(`.${d}`)), t('{site} artık Geçit’ten geçiyor', '{site} now goes through Geçit', { site: result.host }))}>
+            {t('İstisnalardan çıkar', 'Remove the exception')}
+          </Button>
+        ),
+      };
+    } else if (!result.routed) {
+      verdict = {
+        status: 'pending',
+        title: t('Engelli; Geçit açabilir ama bu site listende değil', 'Blocked; Geçit can open it, but it’s not on your list'),
+        text: way,
+        action: (
+          <Button variant="outlined" onClick={() => save('domains', [...state.domains, result.host], t('{site} eklendi', '{site} added', { site: result.host }))}>
+            {t('Listeye ekle', 'Add to the list')}
+          </Button>
+        ),
+      };
+    } else if (!result.current_works) {
+      verdict = {
+        status: 'pending',
+        title: t('Engelli; seçili yöntem açamıyor, başka bir yöntem açıyor', 'Blocked; the selected method can’t open it, another one can'),
+        text: way,
+        action: (
+          <Button variant="outlined" onClick={() => go('settings')}>
+            {t('Yönteme bak', 'See the method')}
+          </Button>
+        ),
+      };
+    } else {
+      verdict = {
+        status: 'success',
+        title: t('Engelli; Geçit açıyor', 'Blocked; Geçit opens it'),
+        text: `${way}. ${t('Tarayıcıda hâlâ açılmıyorsa sayfayı yenile ya da tarayıcıyı yeniden başlat.', 'If your browser still won’t open it, reload or restart the browser.')}`,
+      };
+    }
+  }
+
+  return (
+    <Card>
+      <CardContent sx={{ p: 3, '&:last-child': { pb: 3 } }}>
+        <Typography variant="h6">{t('Bir site açılmıyor mu?', 'A site won’t open?')}</Typography>
+        <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.25 }}>
+          {t('Geçit onu her yolla dener: doğrudan engelli mi, hangi yöntem açıyor.', 'Geçit tries it every way: is it blocked directly, and which method opens it.')}
+        </Typography>
+        <Stack
+          component="form"
+          direction="row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void test();
+          }}
+          sx={{ gap: 1, mt: 2, alignItems: 'flex-start' }}
+        >
+          <TextField
+            value={input}
+            onChange={(e) => {
+              setInput(e.target.value);
+              setInvalid(false);
+            }}
+            placeholder={t('ornek.com', 'example.com')}
+            error={invalid}
+            helperText={invalid ? t('Bir site adresi yaz, örneğin ornek.com', 'Type a site address, for example example.com') : undefined}
+            slotProps={{ htmlInput: { 'aria-label': t('Test edilecek site', 'Site to test'), spellCheck: false } }}
+            sx={{ flex: 1, maxWidth: 440 }}
+          />
+          <Button type="submit" variant="contained" disabled={busy || !input.trim()} startIcon={busy ? <CircularProgress size={16} color="inherit" /> : undefined} sx={{ minWidth: 104 }}>
+            {busy ? t('Deneniyor', 'Testing') : t('Test et', 'Test')}
+          </Button>
+        </Stack>
+        {verdict && result && (
+          <Box sx={{ mt: 2, p: 2, borderRadius: '12px', bgcolor: 'background.muted', border: '1px solid', borderColor: 'line.main' }} role="status">
+            <Stack direction="row" sx={{ gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
+              <Box sx={{ flex: 1, minWidth: 240 }}>
+                <Stack direction="row" sx={{ gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <StatusBadge status={verdict.status}>{result.host}</StatusBadge>
+                  <Typography sx={{ fontWeight: 600 }}>{verdict.title}</Typography>
+                </Stack>
+                {verdict.text && (
+                  <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.75 }}>
+                    {verdict.text}
+                  </Typography>
+                )}
+              </Box>
+              {verdict.action}
+            </Stack>
+          </Box>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** A list of sites with an add box: the sites that go through Geçit, or the
+ * ones that never do. */
+function DomainList({
+  title,
+  description,
+  items,
+  empty,
+  tag,
+  onSave,
+  reset,
+}: {
+  title: string;
+  description: string;
+  items: string[];
+  empty: string;
+  tag?: (d: string) => string | undefined;
+  onSave: (list: string[], message: string) => void;
+  reset?: () => void;
+}) {
+  const t = useT();
+  const notify = useNotify();
+  const [input, setInput] = useState('');
+  const [invalid, setInvalid] = useState(false);
+
+  const add = () => {
+    const d = normalize(input);
+    if (!d) {
+      setInvalid(true);
+      return;
+    }
+    setInput('');
+    setInvalid(false);
+    if (items.includes(d)) {
+      notify(t('{site} zaten listede', '{site} is already on the list', { site: d }));
+      return;
+    }
+    onSave([...items, d], t('{site} eklendi', '{site} added', { site: d }));
+  };
+
+  return (
+    <Card>
+      <Box sx={{ px: 3, pt: 3, pb: 2 }}>
+        <Stack direction="row" sx={{ alignItems: 'flex-start', justifyContent: 'space-between', gap: 2 }}>
+          <Box>
+            <Stack direction="row" sx={{ alignItems: 'baseline', gap: 1 }}>
+              <Typography variant="h6">{title}</Typography>
+              <Typography sx={{ color: 'text.secondary' }} className="tabular-nums">
+                {items.length}
+              </Typography>
+            </Stack>
+            <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.25 }}>
+              {description}
+            </Typography>
+          </Box>
+          {reset && (
+            <Button variant="text" onClick={reset}>
+              {t('Varsayılana dön', 'Reset to default')}
+            </Button>
+          )}
+        </Stack>
+        <Stack
+          component="form"
+          direction="row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            add();
+          }}
+          sx={{ gap: 1, mt: 2, alignItems: 'flex-start' }}
+        >
+          <TextField
+            value={input}
+            onChange={(e) => {
+              setInput(e.target.value);
+              setInvalid(false);
+            }}
+            placeholder={t('ornek.com', 'example.com')}
+            error={invalid}
+            helperText={invalid ? t('Bir alan adı yaz, örneğin ornek.com', 'Type a domain, for example example.com') : undefined}
+            slotProps={{ htmlInput: { 'aria-label': `${title}: ${t('eklenecek site', 'site to add')}`, spellCheck: false } }}
+            sx={{ flex: 1, maxWidth: 440 }}
+          />
+          <Button type="submit" variant="outlined" startIcon={<AddRounded />} disabled={!input.trim()}>
+            {t('Ekle', 'Add')}
+          </Button>
+        </Stack>
+      </Box>
+      {items.length === 0 ? (
+        <Typography variant="body2" sx={{ color: 'text.secondary', px: 3, pb: 3 }}>
+          {empty}
+        </Typography>
+      ) : (
+        <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+          {items.map((d) => {
+            const group = tag?.(d);
+            return (
+              <Stack component="li" key={d} direction="row" sx={{ alignItems: 'center', gap: 2, px: 3, py: 1.25, borderTop: '1px solid', borderColor: 'line.main' }}>
+                <Typography sx={{ fontWeight: 500, flex: 1, minWidth: 0 }} className="selectable">
+                  {d}
+                </Typography>
+                {tag && (group ? <StatusBadge status="neutral">{group}</StatusBadge> : <StatusBadge status="info">{t('Senin eklediğin', 'Added by you')}</StatusBadge>)}
+                <Tooltip title={t('Kaldır', 'Remove')}>
+                  <IconButton size="small" aria-label={t('{site} sitesini kaldır', 'Remove {site}', { site: d })} onClick={() => onSave(items.filter((x) => x !== d), t('{site} kaldırıldı', '{site} removed', { site: d }))}>
+                    <CloseRounded sx={{ fontSize: 18 }} />
+                  </IconButton>
+                </Tooltip>
+              </Stack>
+            );
+          })}
+        </Box>
+      )}
+    </Card>
   );
 }

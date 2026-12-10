@@ -45,6 +45,9 @@ pub struct Config {
     /// Every site through Geçit (true), or only `domains`.
     pub route_all: bool,
     pub domains: Vec<String>,
+    /// Sites that never go through Geçit (a bank, a work VPN's names, a
+    /// program that misbehaves through it), in either mode.
+    pub excluded: Vec<String>,
     /// "tr" or "en"; none: from Windows' language and region.
     pub language: Option<String>,
     /// "system", "light" or "dark".
@@ -68,6 +71,7 @@ impl Default for Config {
             https_upgrade: true,
             route_all: true,
             domains: DEFAULT_DOMAINS.iter().map(|d| d.to_string()).collect(),
+            excluded: Vec::new(),
             language: None,
             theme: "system".into(),
             close_to_tray: true,
@@ -130,6 +134,7 @@ impl Config {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         self.domains.hash(&mut h);
+        self.excluded.hash(&mut h);
         self.https_upgrade.hash(&mut h);
         self.route_all.hash(&mut h);
         format!("http://127.0.0.1:{}/gecit.pac?v={:x}", self.port, h.finish() & 0xffff_ffff)

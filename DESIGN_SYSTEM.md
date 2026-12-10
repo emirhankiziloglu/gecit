@@ -26,17 +26,36 @@ uppercase buttons, motion 120–250 ms.
 
 ## Rules
 
-- One filled primary button per page: Start (Dashboard, when stopped) or
-  Test now (Method). Everything else is outlined or text.
+- Four pages: Durum, Siteler, Uygulamalar, Ayarlar. Most people open the
+  window to check it works or because something doesn't open; those two
+  answers are on the first two pages.
+- One filled primary button per page, only when there's a next step:
+  the verdict's action on Durum (Başlat, Tekrar dene, Çalışan yönteme geç…),
+  Test et on Siteler. Everything else is outlined or text.
 - Status is never colour alone: every badge has a label.
 - Settings are `SettingRow` / `SwitchRow` inside a titled `Section`.
+- Outcome first in copy; mechanism (SNI, TLS records, measurements) behind
+  a disclosure ("Ayrıntılar") or not at all.
 - Anything that closes another program (restarting Discord) asks first, with
   Cancel focused.
-- Copy is Turkish and English (`useT('tr', 'en')`), Turkish first.
+- Every page opens at its top; the update banner shows on Durum only.
+- Copy is Turkish and English (`useT('tr', 'en')`), Turkish first; Russian and
+  Spanish in `src/locales`, keyed by the English.
 
-## Why each dashboard piece exists
+## Why each piece exists
 
-- **Status:** is Geçit on, on which address, with which method.
-- **Discord access:** can Discord's API, gateway and CDN be reached right now.
-- **Metrics:** is traffic actually flowing, and are connections failing.
-- **Sites through Geçit:** which domains went through, to confirm Discord does.
+- **Durum, verdict:** one sentence answering "does it work?" (Geçit running,
+  system proxy applied, Discord reachable with the method in use) and the one
+  thing to do when it doesn't.
+- **Durum, Discord's three services:** which part of Discord fails, when one does.
+- **Durum, "Bir site açılmıyor mu?":** the way to the site test.
+- **Durum, connection details (closed):** totals and the searchable site list,
+  for checking that a site really went through.
+- **Siteler, site test:** a site tried every way, with the next step
+  (add to the list, remove an exception, switch method, WARP).
+- **Siteler, exceptions (all-sites mode):** banks, work VPNs and sites that
+  misbehave through Geçit go directly.
+- **Uygulamalar:** Discord (restart through Geçit, with evidence it did),
+  WARP for programs that ignore the proxy, the addresses for manual setup.
+- **Ayarlar, Yöntem:** the method in use and whether it works; the four ways
+  under Ayrıntılar.

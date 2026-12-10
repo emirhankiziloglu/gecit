@@ -218,7 +218,7 @@ async fn http(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats>)
     if target.starts_with('/') {
         let (port, pac) = {
             let l = live.read().unwrap_or_else(|e| e.into_inner());
-            (l.port, super::pac(l.port, &l.domains, l.https_upgrade, l.route_all))
+            (l.port, super::pac(l.port, &l.domains, &l.excluded, l.https_upgrade, l.route_all))
         };
         return if target.starts_with("/gecit.pac") || target.starts_with("/proxy.pac") {
             respond(&mut client, "200 OK", "application/x-ns-proxy-autoconfig", &pac).await
@@ -632,7 +632,7 @@ mod tests {
         assert!(!has_body("GET / HTTP/1.1\r\nContent-Length: 0\r\n\r\n"));
         assert!(has_body("GET / HTTP/1.1\r\ncontent-length: 12\r\n\r\n"));
         assert!(has_body("GET / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"));
-        let live = Arc::new(RwLock::new(Live { port: 10801, strategy: Strategy::TlsrecSni, domains: Vec::new(), https_upgrade: false, route_all: true }));
+        let live = Arc::new(RwLock::new(Live { port: 10801, strategy: Strategy::TlsrecSni, domains: Vec::new(), excluded: Vec::new(), https_upgrade: false, route_all: true }));
         assert!(is_self("127.0.0.1", 10801, &live));
         assert!(is_self("LOCALHOST", 10801, &live));
         assert!(is_self("[::1]", 10801, &live));
@@ -700,12 +700,13 @@ mod tests {
 
     #[test]
     fn listed_sites() {
-        let live = |all| Live { port: 1, strategy: Strategy::TlsrecSni, domains: vec!["discord.com".into()], https_upgrade: false, route_all: all };
+        let live = |all| Live { port: 1, strategy: Strategy::TlsrecSni, domains: vec!["discord.com".into()], excluded: vec!["bank.com.tr".into()], https_upgrade: false, route_all: all };
         assert!(live(true).listed("discord.com"));
         assert!(live(true).listed("Gateway.Discord.com."));
         assert!(!live(true).listed("notdiscord.com"));
         assert!(!live(true).listed("microsoft.com"));
         assert!(!live(false).listed("microsoft.com"));
+        assert!(live(true).excluded("online.bank.com.tr") && !live(true).excluded("discord.com"));
     }
 
     /// A ClientHello the server drops (as a filter's reset would) is sent
@@ -814,7 +815,7 @@ mod tests {
         let proxy = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let proxy_addr = proxy.local_addr().unwrap();
         let domains = if listed { vec!["127.0.0.1".to_string()] } else { Vec::new() };
-        let live = Arc::new(RwLock::new(Live { port: proxy_addr.port(), strategy: Strategy::TlsrecSni, domains, https_upgrade: false, route_all: true }));
+        let live = Arc::new(RwLock::new(Live { port: proxy_addr.port(), strategy: Strategy::TlsrecSni, domains, excluded: Vec::new(), https_upgrade: false, route_all: true }));
         tokio::spawn(async move {
             let (c, _) = proxy.accept().await.unwrap();
             let _ = handle(c, live, Arc::new(Stats::default())).await;

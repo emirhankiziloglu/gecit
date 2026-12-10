@@ -43,7 +43,7 @@ export default function WarpCard() {
 
   const connecting = warp?.state.toLowerCase() === 'connecting';
   return (
-    <Card sx={{ mb: 3 }}>
+    <Card>
       <CardContent>
         <Stack direction="row" sx={{ alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
           <IconBox>
@@ -69,8 +69,8 @@ export default function WarpCard() {
                     'Cloudflare’s free WARP app sends all your computer’s traffic through an encrypted tunnel. Once it’s installed, Geçit can turn it on and off from here.',
                   )
                 : t(
-                    'Tüm trafiği Cloudflare üzerinden şifreli gönderir. Sistem proxy ayarına uymayan programlar (oyun başlatıcıları gibi), sesli sohbet ve servis sağlayıcının yavaşlattığı indirmeler için işe yarar.',
-                    'Sends all traffic through Cloudflare, encrypted. Useful for programs that ignore the system proxy setting (such as game launchers), for voice chat, and for downloads your ISP throttles.',
+                    'Bilgisayarın tüm trafiği Cloudflare’den şifreli geçer: proxy ayarına uymayan oyunlar ve başlatıcılar, sesli sohbet, Geçit’in açamadığı siteler için. Ping biraz artabilir; oyunda gerekmiyorsa kapalı tut.',
+                    'All your computer’s traffic goes through Cloudflare, encrypted: for games and launchers that ignore the proxy setting, voice chat, and sites Geçit can’t open. Ping may rise a little; keep it off in games that don’t need it.',
                   )}
             </Typography>
           </Box>

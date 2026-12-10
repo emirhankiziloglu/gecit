@@ -201,7 +201,7 @@ fn check(hosts: Vec<String>) {
 fn serve(port: u16, strategy: Strategy) {
     let cfg = config::Config::load();
     engine::doh::ENABLED.store(cfg.doh, std::sync::atomic::Ordering::Relaxed);
-    let live = Arc::new(RwLock::new(engine::Live { port, strategy, domains: cfg.domains, https_upgrade: cfg.https_upgrade, route_all: cfg.route_all }));
+    let live = Arc::new(RwLock::new(engine::Live { port, strategy, domains: cfg.domains, excluded: cfg.excluded, https_upgrade: cfg.https_upgrade, route_all: cfg.route_all }));
     match engine::Engine::start(port, live, Arc::new(engine::Stats::default())) {
         Ok(e) => {
             println!("Geçit {}: SOCKS5 and HTTP proxy on {} ({}). Ctrl+C stops it.", env!("CARGO_PKG_VERSION"), e.addr, strategy.label());

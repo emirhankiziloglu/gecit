@@ -7,7 +7,7 @@ use crate::engine::probe::{Outcome, Report};
 use crate::engine::{doh, normalize_domain, Engine, HostStat, Live, Stats};
 use crate::system;
 use serde::Serialize;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 pub struct Core {
@@ -18,6 +18,8 @@ pub struct Core {
     error: Mutex<Option<String>>,
     proxy_on: AtomicBool,
     probe: Arc<Mutex<ProbeState>>,
+    /// When Discord was last started through Geçit (ms since the epoch; 0: never).
+    discord_restarted_at: AtomicU64,
 }
 
 #[derive(Default)]
@@ -50,8 +52,10 @@ pub struct State {
     language: String,
     theme: String,
     domains: Vec<String>,
+    excluded: Vec<String>,
     default_domains: Vec<String>,
     pac_url: String,
+    discord_restarted_at: Option<u64>,
     stats: StatsView,
     probe: ProbeView,
 }
@@ -91,6 +95,23 @@ struct ResultView {
     ms: Option<u32>,
 }
 
+/// One site tried the ways Geçit knows ("Site açılmıyor mu?").
+#[derive(Serialize)]
+pub struct SiteTest {
+    host: String,
+    /// The name could be looked up.
+    resolved: bool,
+    /// Unchanged: "ok", "blocked" or "offline".
+    direct: &'static str,
+    /// The ways that got an answer, fastest first, with milliseconds.
+    works: Vec<(Strategy, u32)>,
+    /// The way Geçit uses now got an answer.
+    current_works: bool,
+    /// Whether this site goes through Geçit as things are set.
+    routed: bool,
+    excluded: bool,
+}
+
 #[derive(Serialize)]
 pub struct DiscordView {
     name: &'static str,
@@ -114,7 +135,7 @@ impl Core {
             crate::lang::set(l);
         }
         doh::ENABLED.store(cfg.doh, Ordering::Relaxed);
-        let live = Arc::new(RwLock::new(Live { port: cfg.port, strategy: cfg.strategy, domains: cfg.domains.clone(), https_upgrade: cfg.https_upgrade, route_all: cfg.route_all }));
+        let live = Arc::new(RwLock::new(Live { port: cfg.port, strategy: cfg.strategy, domains: cfg.domains.clone(), excluded: cfg.excluded.clone(), https_upgrade: cfg.https_upgrade, route_all: cfg.route_all }));
         Arc::new(Core {
             cfg: Mutex::new(cfg),
             live,
@@ -123,6 +144,7 @@ impl Core {
             error: Mutex::new(None),
             proxy_on: AtomicBool::new(false),
             probe: Arc::new(Mutex::new(ProbeState::default())),
+            discord_restarted_at: AtomicU64::new(0),
         })
     }
 
@@ -156,6 +178,8 @@ impl Core {
             theme: cfg.theme.clone(),
             pac_url: cfg.pac_url(),
             domains: cfg.domains.clone(),
+            excluded: cfg.excluded.clone(),
+            discord_restarted_at: Some(self.discord_restarted_at.load(Ordering::Relaxed)).filter(|t| *t > 0),
             default_domains: crate::config::DEFAULT_DOMAINS.iter().map(|d| d.to_string()).collect(),
             stats: StatsView {
                 total: s.total.load(Ordering::Relaxed),
@@ -390,10 +414,10 @@ impl Core {
                 }
                 return Ok(());
             }
-            "domains" => {
+            "domains" | "excluded" => {
                 let list: Vec<String> = value
                     .as_array()
-                    .ok_or("domains: a list")?
+                    .ok_or("a list of sites")?
                     .iter()
                     .filter_map(|v| v.as_str().and_then(normalize_domain))
                     .fold(Vec::new(), |mut acc, d| {
@@ -402,8 +426,13 @@ impl Core {
                         }
                         acc
                     });
-                self.live.write().unwrap().domains = list.clone();
-                self.cfg.lock().unwrap().domains = list;
+                if key == "domains" {
+                    self.live.write().unwrap().domains = list.clone();
+                    self.cfg.lock().unwrap().domains = list;
+                } else {
+                    self.live.write().unwrap().excluded = list.clone();
+                    self.cfg.lock().unwrap().excluded = list;
+                }
                 let _ = self.cfg.lock().unwrap().save();
                 // A new PAC address, so browsers fetch the new list.
                 if self.proxy_on.load(Ordering::Relaxed) {
@@ -450,7 +479,41 @@ impl Core {
     pub fn restart_discord(&self, name: &str) -> Result<(), String> {
         let port = self.engine.lock().unwrap().as_ref().map(|e| e.addr.port()).ok_or("Geçit isn't running")?;
         let d = system::discord_installs().into_iter().find(|d| d.name == name).ok_or("not installed")?;
-        system::restart_discord(&d, port).map_err(|e| e.to_string())
+        system::restart_discord(&d, port).map_err(|e| e.to_string())?;
+        self.discord_restarted_at.store(now_ms(), Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// Try every way on one site (blocking, a few seconds at most).
+    pub fn test_site(&self, site: &str) -> Result<SiteTest, String> {
+        let host = normalize_domain(site).ok_or("not a site address")?;
+        let report = crate::engine::probe::run(std::slice::from_ref(&host));
+        let outcome = |s: Strategy| report.rows.iter().find(|r| r.strategy == s).and_then(|r| r.outcomes.first().map(|(_, o)| *o));
+        let mut works: Vec<(Strategy, u32)> = Strategy::BYPASSES
+            .into_iter()
+            .filter_map(|s| match outcome(s) {
+                Some(Outcome::Answered(ms)) => Some((s, ms)),
+                _ => None,
+            })
+            .collect();
+        works.sort_by_key(|(_, ms)| *ms);
+        let (current, routed, excluded) = {
+            let l = self.live.read().unwrap();
+            (l.strategy, !l.excluded(&host) && (l.route_all || l.listed(&host)), l.excluded(&host))
+        };
+        Ok(SiteTest {
+            resolved: report.unresolved.is_empty(),
+            direct: match outcome(Strategy::None) {
+                Some(Outcome::Answered(_)) => "ok",
+                Some(Outcome::Blocked) => "blocked",
+                _ => "offline",
+            },
+            current_works: works.iter().any(|(s, _)| *s == current),
+            works,
+            routed,
+            excluded,
+            host,
+        })
     }
 }
 

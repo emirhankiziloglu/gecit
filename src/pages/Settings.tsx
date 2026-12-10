@@ -1,11 +1,12 @@
 import { Button, Stack, TextField, ToggleButton, ToggleButtonGroup } from '@mui/material';
 import { useEffect, useState } from 'react';
-import { api, AUTHOR_URL } from '../api';
+import { api } from '../api';
 import type { PageProps } from '../App';
 import { useNotify } from '../App';
 import { formatAgo, LANGUAGES, useLang, useT } from '../i18n';
 import { useUpdateText } from '../UpdateBanner';
 import { PageHeader, Section, SettingRow, SwitchRow } from '../kit';
+import MethodSection from './Method';
 
 const REPO = 'https://github.com/emirhankiziloglu/gecit';
 
@@ -36,12 +37,14 @@ export default function Settings({ state, refresh }: PageProps) {
       <PageHeader title={t('Ayarlar', 'Settings')} />
 
       <Stack sx={{ gap: 3 }}>
+        <MethodSection state={state} refresh={refresh} />
+
         <Section title={t('Bağlantı', 'Connection')}>
           <SwitchRow
             title={t('Sistem proxy ayarını kullan', 'Use the system proxy setting')}
             description={t(
-              'Tarayıcılar, Discord ve proxy ayarına uyan diğer programlar Geçit’i kullanır; hangi sitelerin geçeceğini Siteler sayfasında seçersin. Geçit kapanınca ayar eski haline döner. Mac’te macOS ilk seferde parolanı sorabilir.',
-              'Browsers, Discord and other programs that follow the proxy setting use Geçit; you choose which sites on the Sites page. The setting goes back when Geçit closes. On a Mac, macOS may ask for your password the first time.',
+              'Tarayıcılar ve Discord Geçit’i kendiliğinden kullanır. Geçit kapanınca ayar eski haline döner.',
+              'Browsers and Discord use Geçit on their own. The setting goes back when Geçit closes.',
             )}
             checked={state.system_proxy}
             onChange={(v) => set('system_proxy', v)}
@@ -49,8 +52,8 @@ export default function Settings({ state, refresh }: PageProps) {
           <SwitchRow
             title={t('Şifreli DNS (DNS over HTTPS)', 'Encrypted DNS (DNS over HTTPS)')}
             description={t(
-              'Adlar servis sağlayıcının DNS’i yerine Cloudflare ve Google’a şifreli olarak sorulur. Böylece DNS engeli de aşılır.',
-              'Names are looked up through Cloudflare and Google over an encrypted connection instead of your ISP’s DNS, which also gets around DNS blocking.',
+              'Site adları servis sağlayıcıya değil, Cloudflare ve Google’a şifreli sorulur; DNS engeli de aşılır.',
+              'Site names are looked up through Cloudflare and Google, encrypted, instead of your ISP; this gets past DNS blocks too.',
             )}
             checked={state.doh}
             onChange={(v) => set('doh', v)}
@@ -58,8 +61,8 @@ export default function Settings({ state, refresh }: PageProps) {
           <SwitchRow
             title={t('HTTP indirmelerini HTTPS’e yükselt', 'Fetch HTTP downloads over HTTPS')}
             description={t(
-              'Türk Telekom şifresiz HTTP indirmelerini çok yavaşlatıyor: ölçümde 0,3 MB/s, aynı dosya HTTPS ile 62 MB/s. Bu açıkken Geçit, http:// ile istenen dosyayı aynı sunucudan HTTPS ile indirir. Sunucu HTTPS desteklemiyorsa HTTP ile devam eder. Sistem proxy ayarı açıksa tüm http:// indirmeleri bundan yararlanır.',
-              'Türk Telekom throttles unencrypted HTTP downloads heavily: 0.3 MB/s in our test, versus 62 MB/s for the same file over HTTPS. With this on, Geçit downloads files requested over http:// from the same server over HTTPS, and falls back to HTTP if the server doesn’t support it. With the system proxy setting on, this covers every http:// download.',
+              'Servis sağlayıcın şifresiz indirmeleri yavaşlatıyorsa (Türk Telekom’da 0,3 MB/s yerine 62 MB/s) Geçit dosyayı aynı sunucudan HTTPS ile indirir.',
+              'If your ISP throttles unencrypted downloads (0.3 MB/s instead of 62 MB/s on Türk Telekom), Geçit fetches the file from the same server over HTTPS.',
             )}
             checked={state.https_upgrade}
             onChange={(v) => set('https_upgrade', v)}
@@ -135,7 +138,7 @@ export default function Settings({ state, refresh }: PageProps) {
           />
         </Section>
 
-        <Section title={t('Güncellemeler', 'Updates')}>
+        <Section title={t('Güncellemeler ve hakkında', 'Updates and about')}>
           <SettingRow
             title={u.latest ? t('Geçit {version} hazır', 'Geçit {version} is available', { version: u.latest }) : t('Geçit {version}', 'Geçit {version}', { version: state.version })}
             description={
@@ -183,7 +186,16 @@ export default function Settings({ state, refresh }: PageProps) {
             )}
             checked={state.auto_update}
             onChange={(v) => set('auto_update', v)}
+          />
+          <SettingRow
+            title={t('Açık kaynak, MIT lisanslı', 'Open source, MIT licensed')}
+            description={t('Kaynak kodu, sürüm notları ve sorun bildirme GitHub’da.', 'Source code, release notes and issue reports are on GitHub.')}
             last
+            control={
+              <Button variant="outlined" onClick={() => api.openUrl(REPO)}>
+                GitHub
+              </Button>
+            }
           />
         </Section>
 
@@ -229,23 +241,6 @@ export default function Settings({ state, refresh }: PageProps) {
           />
         </Section>
 
-        <Section title={t('Hakkında', 'About')}>
-          <SettingRow
-            title={`Geçit ${state.version}`}
-            description={t('Emirhan Kızıloğlu yaptı. Açık kaynak, MIT lisanslı.', 'Made by Emirhan Kızıloğlu. Open source under the MIT license.')}
-            last
-            control={
-              <Stack direction="row" sx={{ gap: 1 }}>
-                <Button variant="outlined" onClick={() => api.openUrl(AUTHOR_URL)}>
-                  emirhankiziloglu.com
-                </Button>
-                <Button variant="outlined" onClick={() => api.openUrl(REPO)}>
-                  GitHub
-                </Button>
-              </Stack>
-            }
-          />
-        </Section>
       </Stack>
     </>
   );

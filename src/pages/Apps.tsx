@@ -1,6 +1,5 @@
 import ContentCopyRounded from '@mui/icons-material/ContentCopyRounded';
 import ForumRounded from '@mui/icons-material/ForumRounded';
-import LanguageRounded from '@mui/icons-material/LanguageRounded';
 import {
   Alert,
   Box,
@@ -17,11 +16,12 @@ import {
   Typography,
 } from '@mui/material';
 import { useCallback, useEffect, useState } from 'react';
-import { api, type DiscordInstall } from '../api';
+import { api, lastDiscordTraffic, type DiscordInstall } from '../api';
 import type { PageProps } from '../App';
 import { useNotify } from '../App';
-import { useT } from '../i18n';
+import { formatAgo, useLang, useT } from '../i18n';
 import { IconBox, PageHeader, Section, StatusBadge } from '../kit';
+import WarpCard from '../WarpCard';
 
 function CopyRow({ label, value, last }: { label: string; value: string; last?: boolean }) {
   const t = useT();
@@ -52,6 +52,8 @@ function CopyRow({ label, value, last }: { label: string; value: string; last?: 
 
 export default function Apps({ state, go }: PageProps) {
   const t = useT();
+  const lang = useLang();
+  const discordSeen = lastDiscordTraffic(state.stats.hosts);
   const notify = useNotify();
   const [installs, setInstalls] = useState<DiscordInstall[] | null>(null);
   const [confirm, setConfirm] = useState<DiscordInstall | null>(null);
@@ -87,15 +89,15 @@ export default function Apps({ state, go }: PageProps) {
     <>
       <PageHeader
         title={t('Uygulamalar', 'Apps')}
-        subtitle={t('Geçit’i kullanan uygulamalar ve başka bir uygulamayı nasıl bağlayacağın.', 'Which apps use Geçit, and how to connect other apps.')}
+        subtitle={t('Tarayıcılar sistem proxy ayarıyla Geçit’i kendiliğinden kullanır. Discord, ayara uymayan programlar ve diğerleri burada.', 'Browsers use Geçit on their own through the system proxy setting. Discord, programs that ignore it, and the rest are here.')}
       />
 
       <Stack sx={{ gap: 3 }}>
         <Section
           title="Discord"
           description={t(
-            'Geçit, Discord’u kendi üzerinden çalışacak şekilde yeniden başlatır. Discord’un dosyalarına dokunmaz.',
-            'Discord’s app is restarted to use Geçit. No Discord file is touched.',
+            'Discord sistem proxy ayarını açılışta okur. Geçit’ten önce açıldıysa bir kez Geçit ile yeniden başlat; Discord’un dosyalarına dokunulmaz.',
+            'Discord reads the system proxy setting when it starts. If it was open before Geçit, restart it through Geçit once; no Discord file is touched.',
           )}
         >
           {installs === null ? (
@@ -120,7 +122,12 @@ export default function Apps({ state, go }: PageProps) {
                       {d.running ? <StatusBadge status="success">{t('Açık', 'Running')}</StatusBadge> : <StatusBadge status="neutral">{t('Kapalı', 'Closed')}</StatusBadge>}
                     </Stack>
                     <Typography variant="body2" sx={{ color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {d.path}
+                      {[
+                        state.discord_restarted_at ? t('Geçit ile başlatıldı: {ago}', 'Started through Geçit {ago}', { ago: formatAgo(state.discord_restarted_at, lang) }) : null,
+                        discordSeen ? t('Son Discord trafiği Geçit’ten geçti: {ago}', 'Discord traffic last went through Geçit {ago}', { ago: formatAgo(discordSeen, lang) }) : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ') || d.path}
                     </Typography>
                   </Box>
                   <Button
@@ -150,35 +157,24 @@ export default function Apps({ state, go }: PageProps) {
           )}
         </Section>
 
-        <Section
-          title={t('Tarayıcılar', 'Browsers')}
-          description={t(
-            'Chrome, Edge, Firefox, Opera, Brave ve Vivaldi sistem proxy ayarını izler. Ayar açıkken Siteler sayfasında seçtiğin siteler kendiliğinden Geçit’ten geçer.',
-            'Chrome, Edge, Firefox, Opera, Brave and Vivaldi follow the system proxy setting. While it’s on, the sites you chose on the Sites page go through Geçit automatically.',
-          )}
-        >
-          <Stack direction="row" sx={{ alignItems: 'center', gap: 2 }}>
-            <IconBox>
-              <LanguageRounded />
-            </IconBox>
-            <Box sx={{ flex: 1 }}>
-              {state.proxy_on ? (
-                <StatusBadge status="success">{t('Sistem proxy ayarı açık', 'System proxy setting on')}</StatusBadge>
-              ) : (
-                <StatusBadge status="pending">{t('Sistem proxy ayarı kapalı', 'System proxy setting off')}</StatusBadge>
-              )}
-            </Box>
-            {!state.proxy_on && (
-              <Button variant="outlined" onClick={() => go('settings')}>
+        {!state.proxy_on && (
+          <Alert
+            severity="warning"
+            action={
+              <Button color="inherit" size="small" onClick={() => go('settings')}>
                 {t('Ayarlar’da aç', 'Turn on in Settings')}
               </Button>
-            )}
-          </Stack>
-        </Section>
+            }
+          >
+            {t('Sistem proxy ayarı kapalı: tarayıcılar ve Discord Geçit’i kullanmıyor.', 'The system proxy setting is off: browsers and Discord aren’t using Geçit.')}
+          </Alert>
+        )}
+
+        <WarpCard />
 
         <Section
-          title={t('Diğer uygulamalar', 'Other apps')}
-          description={t('Proxy ayarı olan her uygulama Geçit’i kullanabilir. Geçit yalnızca bu bilgisayardan gelen bağlantıları kabul eder.', 'Any app with a proxy setting can use Geçit. Geçit only accepts connections from this computer.')}
+          title={t('Elle bağla', 'Connect by hand')}
+          description={t('Kendi proxy ayarı olan bir programa bu adreslerden birini yaz. Geçit yalnızca bu bilgisayardan gelen bağlantıları kabul eder.', 'Put one of these in a program’s own proxy setting. Geçit only accepts connections from this computer.')}
         >
           <CopyRow label="SOCKS5" value={`127.0.0.1:${state.port}`} />
           <CopyRow label="HTTP / HTTPS" value={`127.0.0.1:${state.port}`} />
