@@ -1,24 +1,29 @@
 //! Name lookups for the proxy: DNS over HTTPS first, the system's DNS after.
 //!
-//! Where Discord is blocked, the ISP's DNS often answers for it with a wrong
-//! address (or none). Cloudflare's and Google's resolvers are asked by IP
+//! Where Discord is blocked, the ISP's DNS answers for it with a wrong
+//! address: Türk Telekom's router DNS gives 195.175.254.2 (its block page)
+//! for discord.com. Cloudflare's and Google's resolvers are asked by IP
 //! address over HTTPS, so there is no name to look up first and no plain DNS
-//! for the ISP to rewrite. When neither answers (blocked too, or offline),
-//! the system's resolver is used, and DoH rests for a while before the next
-//! try instead of slowing every new connection down.
+//! for the ISP to rewrite. When none answers (blocked too, or offline), the
+//! system's resolver is used, but never a block-page address it hands out.
+//!
+//! The DoH client lives on a runtime of its own for the whole run. (It used
+//! to be made on whichever runtime asked first; when that was the start-up
+//! strategy test, its runtime ended with the test, every later DoH query
+//! failed, and Geçit quietly fell back to the ISP's poisoned DNS.)
 
 use std::collections::HashMap;
 use std::io;
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-/// The resolvers, by address: (URL, what they answer to).
+/// The resolvers, by address.
 const RESOLVERS: [&str; 3] = ["https://1.1.1.1/dns-query", "https://8.8.8.8/resolve", "https://1.0.0.1/dns-query"];
 /// How long one resolver gets.
-const ASK_TIMEOUT: Duration = Duration::from_secs(2);
-/// After both failed, DoH isn't tried again for this long.
-const REST: Duration = Duration::from_secs(300);
+const ASK_TIMEOUT: Duration = Duration::from_secs(3);
+/// After all of them failed, DoH isn't tried again for this long.
+const REST: Duration = Duration::from_secs(30);
 
 struct Cache {
     names: HashMap<String, (Vec<IpAddr>, Instant)>,
@@ -30,13 +35,39 @@ fn cache() -> &'static Mutex<Cache> {
     C.get_or_init(|| Mutex::new(Cache { names: HashMap::new(), rest_until: None }))
 }
 
-fn client() -> Option<&'static reqwest::Client> {
-    static C: OnceLock<Option<reqwest::Client>> = OnceLock::new();
-    C.get_or_init(|| reqwest::Client::builder().no_proxy().timeout(ASK_TIMEOUT).user_agent(concat!("Gecit/", env!("CARGO_PKG_VERSION"))).build().ok()).as_ref()
+/// The DoH runtime and its client, made once, used for the whole run.
+fn doh() -> Option<&'static (tokio::runtime::Runtime, reqwest::Client)> {
+    static D: OnceLock<Option<(tokio::runtime::Runtime, reqwest::Client)>> = OnceLock::new();
+    D.get_or_init(|| {
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).thread_name("gecit-doh").enable_all().build().ok()?;
+        let client = {
+            let _guard = rt.enter();
+            reqwest::Client::builder().no_proxy().timeout(ASK_TIMEOUT).user_agent(concat!("Gecit/", env!("CARGO_PKG_VERSION"))).build().ok()?
+        };
+        Some((rt, client))
+    })
+    .as_ref()
 }
 
 /// Whether DoH is used at all (the setting); off: the system's DNS only.
 pub static ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Addresses an ISP's DNS hands out instead of a blocked site's: block pages
+/// and addresses that can't be the real site.
+pub fn poisoned(ip: &IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            const BLOCK_PAGES: [Ipv4Addr; 4] = [
+                Ipv4Addr::new(195, 175, 254, 2),  // Türk Telekom
+                Ipv4Addr::new(193, 192, 98, 41),  // BTK / TİB
+                Ipv4Addr::new(213, 14, 227, 50),  // Turkcell Superonline
+                Ipv4Addr::new(85, 29, 30, 50),    // Vodafone
+            ];
+            BLOCK_PAGES.contains(v4) || v4.is_unspecified() || v4.is_loopback() || v4.is_private() || v4.is_link_local()
+        }
+        IpAddr::V6(v6) => v6.is_unspecified() || v6.is_loopback(),
+    }
+}
 
 /// `host`'s addresses on `port`.
 pub async fn resolve(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
@@ -45,7 +76,7 @@ pub async fn resolve(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
     }
     let key = host.to_ascii_lowercase();
     let now = Instant::now();
-    let resting = {
+    let skip_doh = {
         let c = cache().lock().unwrap_or_else(|e| e.into_inner());
         if let Some((ips, until)) = c.names.get(&key) {
             if *until > now {
@@ -54,30 +85,43 @@ pub async fn resolve(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
         }
         c.rest_until.is_some_and(|t| t > now) || !ENABLED.load(std::sync::atomic::Ordering::Relaxed)
     };
-    if !resting {
-        for url in RESOLVERS {
-            match ask(url, &key).await {
-                Some((ips, ttl)) if !ips.is_empty() => {
-                    let mut c = cache().lock().unwrap_or_else(|e| e.into_inner());
-                    c.names.insert(key, (ips.clone(), now + ttl));
-                    return Ok(ips.into_iter().map(|ip| SocketAddr::new(ip, port)).collect());
-                }
-                _ => {}
+    if !skip_doh {
+        if let Some((rt, client)) = doh() {
+            let (client, name) = (client.clone(), key.clone());
+            let answer = rt
+                .spawn(async move {
+                    for url in RESOLVERS {
+                        if let Some(found) = ask(&client, url, &name).await.filter(|(ips, _)| !ips.is_empty()) {
+                            return Some(found);
+                        }
+                    }
+                    None
+                })
+                .await
+                .ok()
+                .flatten();
+            if let Some((ips, ttl)) = answer {
+                cache().lock().unwrap_or_else(|e| e.into_inner()).names.insert(key, (ips.clone(), now + ttl));
+                return Ok(ips.into_iter().map(|ip| SocketAddr::new(ip, port)).collect());
             }
         }
-        log::warn!("DNS over HTTPS unanswered for {key}; using the system's DNS for a while");
+        log::warn!("DNS over HTTPS unanswered for {key}; trying the system's DNS");
         cache().lock().unwrap_or_else(|e| e.into_inner()).rest_until = Some(now + REST);
     }
-    let found: Vec<SocketAddr> = tokio::net::lookup_host((host, port)).await?.collect();
+    let all: Vec<SocketAddr> = tokio::net::lookup_host((host, port)).await?.collect();
+    let found: Vec<SocketAddr> = all.iter().copied().filter(|a| !poisoned(&a.ip())).collect();
     if found.is_empty() {
-        return Err(io::Error::new(io::ErrorKind::NotFound, format!("no address for {host}")));
+        if !all.is_empty() {
+            log::warn!("the system's DNS gave {host} a block-page address ({}); not using it", all[0].ip());
+        }
+        return Err(io::Error::new(io::ErrorKind::NotFound, format!("no usable address for {host}")));
     }
     Ok(found)
 }
 
 /// One resolver's A records for `name`, and how long they may be kept.
-async fn ask(url: &str, name: &str) -> Option<(Vec<IpAddr>, Duration)> {
-    let answer: serde_json::Value = client()?
+async fn ask(client: &reqwest::Client, url: &str, name: &str) -> Option<(Vec<IpAddr>, Duration)> {
+    let answer: serde_json::Value = client
         .get(url)
         .query(&[("name", name), ("type", "A")])
         .header("accept", "application/dns-json")
@@ -98,6 +142,36 @@ async fn ask(url: &str, name: &str) -> Option<(Vec<IpAddr>, Duration)> {
             ttl = ttl.min(a["TTL"].as_u64().unwrap_or(300));
             a["data"].as_str()?.parse().ok()
         })
+        .filter(|ip| !poisoned(ip))
         .collect();
     Some((ips, Duration::from_secs(ttl.clamp(60, 3600))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn block_pages_are_poisoned() {
+        assert!(poisoned(&"195.175.254.2".parse().unwrap()));
+        assert!(poisoned(&"127.0.0.1".parse().unwrap()));
+        assert!(poisoned(&"192.168.1.1".parse().unwrap()));
+        assert!(!poisoned(&"162.159.135.232".parse().unwrap()));
+    }
+
+    /// The bug this module had: a lookup from a short-lived runtime (the
+    /// start-up test) must not break lookups from the proxy's runtime.
+    #[test]
+    fn survives_the_runtime_that_asked_first() {
+        let first = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let a = first.block_on(resolve("one.one.one.one", 443));
+        drop(first);
+        let second = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        let b = second.block_on(resolve("dns.google", 443));
+        // Offline CI may fail both; what matters is that the second doesn't
+        // fail where the first worked.
+        if a.is_ok() {
+            assert!(b.is_ok(), "DoH broke after the first runtime ended: {b:?}");
+        }
+    }
 }

@@ -222,7 +222,8 @@ impl Core {
     pub fn apply_system_proxy(&self, on: bool) -> Result<(), String> {
         if on {
             let url = self.cfg.lock().unwrap().pac_url();
-            let previous = system::use_script(&url).map_err(|e| {
+            let port = self.engine.lock().unwrap().as_ref().map_or(self.cfg.lock().unwrap().port, |e| e.addr.port());
+            let previous = system::use_script(&url, &format!("127.0.0.1:{port}")).map_err(|e| {
                 log::error!("couldn't set Windows' proxy setting: {e}");
                 e.to_string()
             })?;

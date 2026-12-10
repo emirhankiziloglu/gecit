@@ -68,6 +68,17 @@ Geçit'in sayfaları:
 > ByeDPI'a (127.0.0.1:1080) gönderir. Geçit bunu fark edip uyarır. Geçit'i kullanmak için SplitWire'da
 > **ByeDPI'ı Kaldır**'a bas.
 
+### macOS
+
+Release sayfasındaki **`Gecit-<sürüm>-macOS.dmg`** hem Apple Silicon hem Intel Mac'lerde çalışır (macOS
+11 ve sonrası). Dosyayı aç, Geçit'i Uygulamalar klasörüne sürükle.
+
+- Apple'ın onayından (notarization) geçmediği için ilk açılışta macOS engeller: Geçit'e **sağ tıkla → Aç**
+  ya da **Sistem Ayarları → Gizlilik ve Güvenlik → Yine de Aç**. Terminal'den:
+  `xattr -dr com.apple.quarantine /Applications/Gecit.app`
+- Sistem proxy ayarını değiştirirken macOS bir kez yönetici parolanı sorabilir.
+- Mac sürümü yeni; sorun görürsen [bildir](https://github.com/emirhankiziloglu/gecit/issues).
+
 ### Diğer uygulamalar
 
 Geçit `127.0.0.1:10801` adresinde hem **SOCKS5** hem **HTTP** proxy'dir. Proxy ayarı olan her
@@ -155,6 +166,12 @@ MB/s'den 25,7 MB/s'ye çıktı.
 Komut satırından: `gecit --warp on`, `gecit --warp off`, `gecit --warp status`.
 
 ## SSS
+
+**SplitWire'ı kaldırdım, Discord "güncellemeler denetleniyor"da kalıyor?** SplitWire'ın dnscrypt-proxy'si
+gidince Türk Telekom'un DNS'i discord.com'u engel sayfasına (195.175.254.2) çözer. Geçit 0.5.0'dan beri
+adları her zaman şifreli DNS ile sorar ve engel sayfası adreslerini reddeder; ayrıca Windows'un sabit proxy
+ayarını da kendine yönlendirir, çünkü Discord'un güncelleyicisi PAC'ı değil bu ayarı okur. Geçit'i
+güncelle ve Discord'u yeniden aç.
 
 **Sesli sohbet çalışıyor mu?** Ses bağlantısının kurulumu (WebSocket) Geçit'ten geçer. Ses akışı UDP
 ile doğrudan gider. Servis sağlayıcın Discord'un ses sunucularının UDP trafiğini de engelliyorsa

@@ -19,23 +19,41 @@ mod imp {
         s.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
-    /// Windows' proxy setting for the LAN connection: its flags and setup
-    /// script address.
+    /// Windows' proxy setting for the LAN connection: its flags, setup
+    /// script address, and manual proxy (address and the addresses that skip it).
     #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    #[serde(default)]
     pub struct ProxySetting {
         pub flags: u32,
         pub script: Option<String>,
+        pub server: Option<String>,
+        pub bypass: Option<String>,
+    }
+
+    /// Local addresses never go through Geçit's manual proxy.
+    const BYPASS: &str = "<local>;localhost;127.*;10.*;172.16.*;172.17.*;172.18.*;172.19.*;172.2*;172.30.*;172.31.*;192.168.*;169.254.*";
+
+    unsafe fn read_str(p: windows_sys::core::PWSTR) -> Option<String> {
+        if p.is_null() {
+            return None;
+        }
+        let len = (0..).take_while(|&i| *p.add(i) != 0).count();
+        let s = String::from_utf16_lossy(std::slice::from_raw_parts(p, len));
+        windows_sys::Win32::Foundation::GlobalFree(p as _);
+        Some(s).filter(|s| !s.is_empty())
     }
 
     pub fn proxy_setting() -> io::Result<ProxySetting> {
         unsafe {
-            let mut options: [INTERNET_PER_CONN_OPTIONW; 2] = std::mem::zeroed();
+            let mut options: [INTERNET_PER_CONN_OPTIONW; 4] = std::mem::zeroed();
             options[0].dwOption = INTERNET_PER_CONN_FLAGS;
             options[1].dwOption = INTERNET_PER_CONN_AUTOCONFIG_URL;
+            options[2].dwOption = INTERNET_PER_CONN_PROXY_SERVER;
+            options[3].dwOption = INTERNET_PER_CONN_PROXY_BYPASS;
             let mut list = INTERNET_PER_CONN_OPTION_LISTW {
                 dwSize: std::mem::size_of::<INTERNET_PER_CONN_OPTION_LISTW>() as u32,
                 pszConnection: std::ptr::null_mut(),
-                dwOptionCount: 2,
+                dwOptionCount: 4,
                 dwOptionError: 0,
                 pOptions: options.as_mut_ptr(),
             };
@@ -43,38 +61,53 @@ mod imp {
             if InternetQueryOptionW(std::ptr::null(), INTERNET_OPTION_PER_CONNECTION_OPTION, &mut list as *mut _ as *mut _, &mut size) == 0 {
                 return Err(io::Error::last_os_error());
             }
-            let flags = options[0].Value.dwValue;
-            let p = options[1].Value.pszValue;
-            let script = if p.is_null() {
-                None
-            } else {
-                let len = (0..).take_while(|&i| *p.add(i) != 0).count();
-                let s = String::from_utf16_lossy(std::slice::from_raw_parts(p, len));
-                windows_sys::Win32::Foundation::GlobalFree(p as _);
-                Some(s).filter(|s| !s.is_empty())
-            };
-            Ok(ProxySetting { flags, script })
+            Ok(ProxySetting {
+                flags: options[0].Value.dwValue,
+                script: read_str(options[1].Value.pszValue),
+                server: read_str(options[2].Value.pszValue),
+                bypass: read_str(options[3].Value.pszValue),
+            })
         }
     }
 
     pub fn set_proxy_setting(setting: &ProxySetting) -> io::Result<()> {
         unsafe {
             let mut url = wide(setting.script.as_deref().unwrap_or(""));
-            let mut options: [INTERNET_PER_CONN_OPTIONW; 2] = std::mem::zeroed();
+            let mut server = wide(setting.server.as_deref().unwrap_or(""));
+            let mut bypass = wide(setting.bypass.as_deref().unwrap_or(""));
+            let mut options: [INTERNET_PER_CONN_OPTIONW; 4] = std::mem::zeroed();
             options[0].dwOption = INTERNET_PER_CONN_FLAGS;
             options[0].Value.dwValue = setting.flags;
             options[1].dwOption = INTERNET_PER_CONN_AUTOCONFIG_URL;
             options[1].Value.pszValue = url.as_mut_ptr();
+            options[2].dwOption = INTERNET_PER_CONN_PROXY_SERVER;
+            options[2].Value.pszValue = server.as_mut_ptr();
+            options[3].dwOption = INTERNET_PER_CONN_PROXY_BYPASS;
+            options[3].Value.pszValue = bypass.as_mut_ptr();
             let list = INTERNET_PER_CONN_OPTION_LISTW {
                 dwSize: std::mem::size_of::<INTERNET_PER_CONN_OPTION_LISTW>() as u32,
                 pszConnection: std::ptr::null_mut(),
-                dwOptionCount: 2,
+                dwOptionCount: 4,
                 dwOptionError: 0,
                 pOptions: options.as_mut_ptr(),
             };
             if InternetSetOptionW(std::ptr::null(), INTERNET_OPTION_PER_CONNECTION_OPTION, &list as *const _ as *const _, list.dwSize) == 0 {
                 return Err(io::Error::last_os_error());
             }
+        }
+        // The same manual proxy in the registry values programs read
+        // directly (reqwest, so Discord's updater), which the call above
+        // doesn't always update.
+        if let Ok((key, _)) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings") {
+            let _ = key.set_value("ProxyEnable", &u32::from(setting.flags & PROXY_TYPE_PROXY != 0 && setting.server.is_some()));
+            for (name, value) in [("ProxyServer", &setting.server), ("ProxyOverride", &setting.bypass)] {
+                let _ = match value {
+                    Some(v) => key.set_value(name, v),
+                    None => key.delete_value(name).or(Ok(())),
+                };
+            }
+        }
+        unsafe {
             InternetSetOptionW(std::ptr::null(), INTERNET_OPTION_SETTINGS_CHANGED, std::ptr::null(), 0);
             InternetSetOptionW(std::ptr::null(), INTERNET_OPTION_REFRESH, std::ptr::null(), 0);
         }
@@ -86,14 +119,21 @@ mod imp {
         script.starts_with("http://127.0.0.1:") && script.contains("/gecit.pac")
     }
 
-    /// Point Windows at `script` (keeping a manual proxy, if one is set, for
-    /// what the script doesn't cover). Returns the setting it replaced, unless
-    /// that was already Geçit's.
-    pub fn use_script(script: &str) -> io::Result<Option<ProxySetting>> {
+    /// Point Windows at `script`, and its manual proxy at `server` (Geçit):
+    /// browsers and most apps follow the script (only the listed sites go
+    /// through Geçit), while programs that only read the manual proxy, such
+    /// as Discord's updater, go through Geçit for everything but local
+    /// addresses. Returns the setting it replaced, unless that was already
+    /// Geçit's.
+    pub fn use_script(script: &str, server: &str) -> io::Result<Option<ProxySetting>> {
         let before = proxy_setting()?;
         let ours = before.script.as_deref().is_some_and(is_ours) && before.flags & PROXY_TYPE_AUTO_PROXY_URL != 0;
-        let flags = (before.flags & PROXY_TYPE_PROXY) | PROXY_TYPE_DIRECT | PROXY_TYPE_AUTO_PROXY_URL;
-        set_proxy_setting(&ProxySetting { flags, script: Some(script.to_string()) })?;
+        set_proxy_setting(&ProxySetting {
+            flags: PROXY_TYPE_DIRECT | PROXY_TYPE_AUTO_PROXY_URL | PROXY_TYPE_PROXY,
+            script: Some(script.to_string()),
+            server: Some(server.to_string()),
+            bypass: Some(BYPASS.to_string()),
+        })?;
         Ok((!ours).then_some(before))
     }
 
@@ -106,7 +146,7 @@ mod imp {
         }
         let restore = match previous {
             Some(p) if !p.script.as_deref().is_some_and(is_ours) => p.clone(),
-            _ => ProxySetting { flags: (now.flags & PROXY_TYPE_PROXY) | PROXY_TYPE_DIRECT, script: None },
+            _ => ProxySetting { flags: PROXY_TYPE_DIRECT, script: None, server: None, bypass: None },
         };
         set_proxy_setting(&restore)
     }
@@ -276,9 +316,12 @@ mod imp {
     /// The proxy setting before Geçit: whether automatic proxy configuration
     /// was on (`flags` 1) and its address.
     #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    #[serde(default)]
     pub struct ProxySetting {
         pub flags: u32,
         pub script: Option<String>,
+        pub server: Option<String>,
+        pub bypass: Option<String>,
     }
 
     fn output(cmd: &mut Command) -> io::Result<String> {
@@ -305,7 +348,7 @@ mod imp {
         let field = |name: &str| text.lines().find_map(|l| l.trim().strip_prefix(name).map(|v| v.trim().to_string()));
         let url = field("URL:").filter(|u| !u.is_empty() && u != "(null)");
         let on = field("Enabled:").is_some_and(|v| v.eq_ignore_ascii_case("yes"));
-        Ok(ProxySetting { flags: on as u32, script: url })
+        Ok(ProxySetting { flags: on as u32, script: url, ..Default::default() })
     }
 
     fn quote(s: &str) -> String {
@@ -332,7 +375,7 @@ mod imp {
         script.starts_with("http://127.0.0.1:") && script.contains("/gecit.pac")
     }
 
-    pub fn use_script(script: &str) -> io::Result<Option<ProxySetting>> {
+    pub fn use_script(script: &str, _server: &str) -> io::Result<Option<ProxySetting>> {
         let before = proxy_setting()?;
         let ours = before.flags == 1 && before.script.as_deref().is_some_and(is_ours);
         if !ours || before.script.as_deref() != Some(script) {
@@ -491,9 +534,12 @@ pub use imp::*;
 mod imp {
     use std::io;
     #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    #[serde(default)]
     pub struct ProxySetting {
         pub flags: u32,
         pub script: Option<String>,
+        pub server: Option<String>,
+        pub bypass: Option<String>,
     }
     #[derive(Clone, Debug)]
     pub struct Discord {
@@ -504,7 +550,7 @@ mod imp {
     fn unsupported() -> io::Error {
         io::Error::new(io::ErrorKind::Unsupported, "not supported on this system")
     }
-    pub fn use_script(_: &str) -> io::Result<Option<ProxySetting>> {
+    pub fn use_script(_: &str, _: &str) -> io::Result<Option<ProxySetting>> {
         Err(unsupported())
     }
     pub fn stop_using_script(_: Option<&ProxySetting>) -> io::Result<()> {
