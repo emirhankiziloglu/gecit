@@ -9,6 +9,14 @@
   Sleep 500
 !macroend
 
+; After installing: a Geçit closed above (a portable copy too) didn't put
+; Windows' proxy setting back. The new gecit.exe does it, so the internet
+; works even if Geçit isn't started after setup; started, it sets it again.
+!macro NSIS_HOOK_POSTINSTALL
+  nsExec::Exec `"$INSTDIR\gecit.exe" --restore-proxy`
+  Pop $0
+!macroend
+
 ; Before uninstalling: close Geçit, put Windows' proxy setting back as it was
 ; before Geçit, and forget "start with Windows".
 !macro NSIS_HOOK_PREUNINSTALL

@@ -70,7 +70,9 @@ pub fn poisoned(ip: &IpAddr) -> bool {
                 Ipv4Addr::new(213, 14, 227, 50),  // Turkcell Superonline
                 Ipv4Addr::new(85, 29, 30, 50),    // Vodafone
             ];
-            BLOCK_PAGES.contains(v4) || v4.is_unspecified() || v4.is_loopback() || v4.is_private() || v4.is_link_local()
+            // Not private addresses: a modem's page or a company's server
+            // (router.asus.com, a VPN's names) is one, from the local DNS.
+            BLOCK_PAGES.contains(v4) || v4.is_unspecified() || v4.is_loopback()
         }
         IpAddr::V6(v6) => v6.is_unspecified() || v6.is_loopback(),
     }
@@ -80,6 +82,10 @@ pub fn poisoned(ip: &IpAddr) -> bool {
 pub async fn resolve(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
     if let Ok(ip) = host.trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>() {
         return Ok(vec![SocketAddr::new(ip, port)]);
+    }
+    // DoH turned off: the system's DNS, not what DoH said before.
+    if !ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
+        return system(host, port).await;
     }
     let key = host.to_ascii_lowercase();
     let now = Instant::now();
@@ -102,7 +108,13 @@ pub async fn resolve(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
             let answer = rt.spawn(async move { ask_all(client, name).await }).await.ok().flatten();
             match answer {
                 Some((ips, ttl)) if !ips.is_empty() => {
-                    cache().lock().unwrap_or_else(|e| e.into_inner()).names.insert(key, (ips.clone(), now + ttl));
+                    let mut c = cache().lock().unwrap_or_else(|e| e.into_inner());
+                    if c.names.len() >= 4096 {
+                        // Kept a day past their time (for when DoH is out), no longer.
+                        c.names.retain(|_, (_, until)| *until + Duration::from_secs(24 * 60 * 60) > now);
+                    }
+                    c.names.insert(key, (ips.clone(), now + ttl));
+                    drop(c);
                     return Ok(at(&ips));
                 }
                 // Answered, with no IPv4 address (an IPv6-only name, or no
@@ -199,7 +211,7 @@ mod tests {
     fn block_pages_are_poisoned() {
         assert!(poisoned(&"195.175.254.2".parse().unwrap()));
         assert!(poisoned(&"127.0.0.1".parse().unwrap()));
-        assert!(poisoned(&"192.168.1.1".parse().unwrap()));
+        assert!(!poisoned(&"192.168.1.1".parse().unwrap()));
         assert!(!poisoned(&"162.159.135.232".parse().unwrap()));
     }
 

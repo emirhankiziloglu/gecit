@@ -21,6 +21,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long the rest of a ClientHello (or an HTTP request's head) may take.
 const READ_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_HEAD: usize = 16 * 1024;
+/// How long a program gets to say where it wants to go.
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 
 fn bad(what: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, what.into())
@@ -30,7 +32,8 @@ fn bad(what: impl Into<String>) -> io::Error {
 pub async fn handle(client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats>) -> io::Result<()> {
     client.set_nodelay(true)?;
     let mut first = [0u8; 1];
-    if client.peek(&mut first).await? == 0 {
+    // A program that connects and says nothing doesn't hold a task forever.
+    if tokio::time::timeout(HANDSHAKE_TIMEOUT, client.peek(&mut first)).await.map_err(|_| bad("nothing asked"))?? == 0 {
         return Ok(());
     }
     if first[0] == 5 {
@@ -53,6 +56,29 @@ async fn socks_reply(client: &mut TcpStream, code: u8) -> io::Result<()> {
 }
 
 async fn socks5(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats>) -> io::Result<()> {
+    let (host, port) = tokio::time::timeout(HANDSHAKE_TIMEOUT, socks5_request(&mut client)).await.map_err(|_| bad("SOCKS5: handshake timed out"))??;
+    if is_self(&host, port, &live) {
+        socks_reply(&mut client, REFUSED).await?;
+        return Err(bad("SOCKS5: a connection to Geçit itself"));
+    }
+    let upstream = match connect(&host, port, &stats, 0).await {
+        Ok(u) => u,
+        Err(e) => {
+            let code = match e.kind() {
+                io::ErrorKind::ConnectionRefused => REFUSED,
+                io::ErrorKind::NotFound => HOST_UNREACHABLE,
+                _ => GENERAL_FAILURE,
+            };
+            socks_reply(&mut client, code).await?;
+            return Err(e);
+        }
+    };
+    socks_reply(&mut client, 0).await?;
+    relay(client, upstream, Vec::new(), &host, port, live, stats).await
+}
+
+/// The SOCKS5 greeting and request: where to connect.
+async fn socks5_request(client: &mut TcpStream) -> io::Result<(String, u16)> {
     let mut head = [0u8; 2];
     client.read_exact(&mut head).await?;
     let mut methods = vec![0u8; head[1] as usize];
@@ -84,7 +110,7 @@ async fn socks5(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats
             std::net::Ipv6Addr::from(ip).to_string()
         }
         _ => {
-            socks_reply(&mut client, ADDRESS_NOT_SUPPORTED).await?;
+            socks_reply(client, ADDRESS_NOT_SUPPORTED).await?;
             return Err(bad("SOCKS5: address type"));
         }
     };
@@ -92,23 +118,25 @@ async fn socks5(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats
     client.read_exact(&mut port).await?;
     let port = u16::from_be_bytes(port);
     if req[1] != 1 {
-        socks_reply(&mut client, COMMAND_NOT_SUPPORTED).await?;
+        socks_reply(client, COMMAND_NOT_SUPPORTED).await?;
         return Err(bad("SOCKS5: only CONNECT is supported"));
     }
-    let upstream = match connect(&host, port, &stats, 0).await {
-        Ok(u) => u,
-        Err(e) => {
-            let code = match e.kind() {
-                io::ErrorKind::ConnectionRefused => REFUSED,
-                io::ErrorKind::NotFound => HOST_UNREACHABLE,
-                _ => GENERAL_FAILURE,
-            };
-            socks_reply(&mut client, code).await?;
-            return Err(e);
-        }
-    };
-    socks_reply(&mut client, 0).await?;
-    relay(client, upstream, Vec::new(), &host, port, live, stats).await
+    Ok((host, port))
+}
+
+/// Whether `host:port` is this proxy itself (asked through itself, it would
+/// connect to itself without end).
+fn is_self(host: &str, port: u16, live: &Arc<RwLock<Live>>) -> bool {
+    let own = live.read().unwrap_or_else(|e| e.into_inner()).port;
+    if port != own {
+        return false;
+    }
+    let host = host.trim_start_matches('[').trim_end_matches(']').trim_end_matches('.').to_ascii_lowercase();
+    match host.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V6(v6)) => v6.is_loopback() || v6.is_unspecified() || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback() || v4.is_unspecified()),
+        Ok(std::net::IpAddr::V4(v4)) => v4.is_loopback() || v4.is_unspecified(),
+        Err(_) => host == "localhost" || host.ends_with(".localhost"),
+    }
 }
 
 // ---- HTTP ----
@@ -172,6 +200,9 @@ async fn http(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats>)
         let Some((host, port)) = split_authority(target, 443) else {
             return respond(&mut client, "400 Bad Request", "text/plain", "bad CONNECT target\n").await;
         };
+        if is_self(&host, port, &live) {
+            return respond(&mut client, "508 Loop Detected", "text/plain", "Geçit: that's Geçit itself\n").await;
+        }
         let upstream = match connect(&host, port, &stats, 0).await {
             Ok(u) => u,
             Err(e) => {
@@ -206,12 +237,17 @@ async fn http(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats>)
     let Some((host, port)) = split_authority(authority, 80) else {
         return respond(&mut client, "400 Bad Request", "text/plain", "bad request target\n").await;
     };
+    if is_self(&host, port, &live) {
+        return respond(&mut client, "508 Loop Detected", "text/plain", "Geçit: that's Geçit itself\n").await;
+    }
     // A download over HTTPS instead, when the server can.
     let (upgrade, strategy) = {
         let l = live.read().unwrap_or_else(|e| e.into_inner());
         (l.https_upgrade, l.strategy)
     };
-    if upgrade && port == 80 && super::upgrade::upgradable(method) {
+    // Only a request with nothing after its head (no body, nothing
+    // pipelined): the HTTPS try sends just the head.
+    if upgrade && port == 80 && super::upgrade::upgradable(method) && rest.is_empty() && !has_body(&head) {
         if let Some((tls, answer)) = super::upgrade::try_https(&host, &super::upgrade::origin_form(&head, &host, port), strategy).await {
             let key = super::host_key(&host, port);
             stats.note(&host, port);
@@ -249,6 +285,10 @@ fn disguise_http(head: &str, close: bool) -> String {
         if i > 0 && close && (name == "connection" || name == "proxy-connection" || name == "keep-alive") {
             continue;
         }
+        // Meant for a proxy, never for the site.
+        if i > 0 && name == "proxy-authorization" {
+            continue;
+        }
         if i > 0 && name == "host" {
             out.push_str("hOSt:");
             out.push_str(line.split_once(':').map_or("", |(_, v)| v));
@@ -262,6 +302,15 @@ fn disguise_http(head: &str, close: bool) -> String {
     }
     out.push_str("\r\n");
     out
+}
+
+/// Whether a request head says a body follows.
+fn has_body(head: &str) -> bool {
+    head.split("\r\n").skip(1).any(|line| {
+        let (name, value) = line.split_once(':').unwrap_or((line, ""));
+        let name = name.trim().to_ascii_lowercase();
+        (name == "content-length" && value.trim() != "0") || name == "transfer-encoding"
+    })
 }
 
 /// Whether `data` starts like a plain HTTP request whose head is all there.
@@ -313,6 +362,15 @@ async fn relay(mut client: TcpStream, mut upstream: TcpStream, mut first: Vec<u8
         buf.truncate(n);
         first = buf;
     }
+    // A TLS record's 5-byte header can come in pieces too.
+    while first.first() == Some(&0x16) && first.len() < 5 {
+        let mut more = [0u8; 5];
+        let got = tokio::time::timeout(READ_TIMEOUT, client.read(&mut more[..5 - first.len()])).await.map_err(|_| bad("ClientHello timed out"))??;
+        if got == 0 {
+            return Ok(());
+        }
+        first.extend_from_slice(&more[..got]);
+    }
     if let Some(want) = tls::record_len(&first) {
         while first.len() < want {
             let mut more = vec![0u8; want - first.len()];
@@ -327,7 +385,25 @@ async fn relay(mut client: TcpStream, mut upstream: TcpStream, mut first: Vec<u8
             (l.strategy, l.listed(host))
         };
         let (hello, rest) = first.split_at(want);
-        let mut plan: VecDeque<Strategy> = attempts(learned(&key).unwrap_or(chosen), listed).into();
+        if !tls::whole_handshake(hello) {
+            // A ClientHello going on in more records (very large): waiting
+            // for the server's answer before passing the rest would stall it.
+            send_hello(&mut upstream, hello, rest, chosen).await?;
+            return pipe(client, upstream, &stats, &key, first.len() as u64, 0).await;
+        }
+        let way = learned(&key).unwrap_or(chosen);
+        let mut plan = attempts(way, listed);
+        if way == Strategy::None && chosen != Strategy::None {
+            // Learned "as it is" for this server; should that stop working,
+            // the chosen ways still come after.
+            for s in attempts(chosen, listed) {
+                if !plan.contains(&s) {
+                    plan.push(s);
+                }
+            }
+            plan.truncate(4);
+        }
+        let mut plan: VecDeque<Strategy> = plan.into();
         let mut tried: Vec<Strategy> = Vec::new();
         let mut upstream = Some(upstream);
         while let Some(strategy) = plan.pop_front() {
@@ -402,7 +478,7 @@ async fn relay(mut client: TcpStream, mut upstream: TcpStream, mut first: Vec<u8
         };
         let head_text = String::from_utf8_lossy(&first[..end]).into_owned();
         let method = head_text.split(' ').next().unwrap_or_default();
-        if upgrade && port == 80 && super::upgrade::upgradable(method) {
+        if upgrade && port == 80 && super::upgrade::upgradable(method) && first.len() == end && !has_body(&head_text) {
             if let Some((mut tls, answer)) = super::upgrade::try_https(host, &super::upgrade::origin_form(&head_text, host, port), strategy).await {
                 stats.note_upgrade(&key);
                 log::debug!("{host}: HTTP request (tunnel) fetched over HTTPS");
@@ -512,8 +588,17 @@ fn learn(key: &str, worked: Strategy, chosen: Strategy) {
         ways.remove(key);
     } else {
         let keep = if chosen.splits_records() && !worked.splits_records() { WHOLE_LEARNED_FOR } else { LEARNED_FOR };
+        if ways.len() >= 2048 {
+            let now = Instant::now();
+            ways.retain(|_, (_, until)| *until > now);
+        }
         ways.insert(key.to_string(), (worked, Instant::now() + keep));
     }
+}
+
+/// Everything learned goes (the strategy was changed).
+pub fn forget_learned_ways() {
+    learned_ways().lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 /// The ClientHello the `strategy`'s way, then whatever followed it.
@@ -537,6 +622,62 @@ mod tests {
         assert_eq!(disguise_http(head, false), "GET / HTTP/1.1\r\nhOSt: discord.com\r\nConnection: keep-alive\r\n\r\n");
         assert_eq!(http_request_head(head.as_bytes()), Some(head.len()));
         assert_eq!(http_request_head(b"\x16\x03\x01"), None);
+        let head = "GET http://a.com/ HTTP/1.1\r\nHost: a.com\r\nProxy-Authorization: Basic eDp5\r\n\r\n";
+        assert!(!disguise_http(head, true).contains("eDp5"));
+    }
+
+    #[test]
+    fn bodies_and_loops() {
+        assert!(!has_body("GET / HTTP/1.1\r\nHost: a\r\n\r\n"));
+        assert!(!has_body("GET / HTTP/1.1\r\nContent-Length: 0\r\n\r\n"));
+        assert!(has_body("GET / HTTP/1.1\r\ncontent-length: 12\r\n\r\n"));
+        assert!(has_body("GET / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"));
+        let live = Arc::new(RwLock::new(Live { port: 10801, strategy: Strategy::TlsrecSni, domains: Vec::new(), https_upgrade: false, route_all: true }));
+        assert!(is_self("127.0.0.1", 10801, &live));
+        assert!(is_self("LOCALHOST", 10801, &live));
+        assert!(is_self("[::1]", 10801, &live));
+        assert!(is_self("[::ffff:127.0.0.1]", 10801, &live));
+        assert!(is_self("127.0.0.2", 10801, &live));
+        assert!(!is_self("127.0.0.1", 10802, &live));
+        assert!(!is_self("discord.com", 10801, &live));
+    }
+
+    /// A ClientHello bigger than one TLS record goes through whole, without
+    /// waiting for an answer to its first record.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_client_hello_in_two_records_isnt_held_up() {
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let server_port = server.local_addr().unwrap().port();
+        // A handshake message of 300 bytes, in records of 200 and 104.
+        let mut msg = vec![1u8, 0, 1, 40];
+        msg.resize(304, 7);
+        let mut flight = vec![0x16, 3, 1, 0, 200];
+        flight.extend_from_slice(&msg[..200]);
+        flight.extend_from_slice(&[0x16, 3, 1, 0, 104]);
+        flight.extend_from_slice(&msg[200..]);
+        let want = flight.len();
+        tokio::spawn(async move {
+            let (mut s, _) = server.accept().await.unwrap();
+            let mut got = Vec::new();
+            let mut buf = vec![0u8; 4096];
+            while got.len() < want {
+                let n = s.read(&mut buf).await.unwrap();
+                if n == 0 {
+                    break;
+                }
+                got.extend_from_slice(&buf[..n]);
+            }
+            s.write_all(b"\x16\x03\x03ok").await.unwrap();
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        });
+
+        let mut app = app_through_proxy(server_port, true).await;
+        app.write_all(&flight[..205]).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        app.write_all(&flight[205..]).await.unwrap();
+        let mut answer = [0u8; 5];
+        tokio::time::timeout(Duration::from_secs(3), app.read_exact(&mut answer)).await.expect("held up").unwrap();
+        assert_eq!(&answer, b"\x16\x03\x03ok");
     }
 
     #[test]
@@ -564,7 +705,7 @@ mod tests {
         assert!(live(true).listed("Gateway.Discord.com."));
         assert!(!live(true).listed("notdiscord.com"));
         assert!(!live(true).listed("microsoft.com"));
-        assert!(live(false).listed("microsoft.com"));
+        assert!(!live(false).listed("microsoft.com"));
     }
 
     /// A ClientHello the server drops (as a filter's reset would) is sent

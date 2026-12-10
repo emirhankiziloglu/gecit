@@ -32,11 +32,17 @@ pub struct Live {
 
 impl Live {
     /// Whether `host` is one of the sites Geçit is for (a listed site or a
-    /// subdomain of one), rather than any site reached in all-sites mode.
+    /// subdomain of one), rather than any other site that reaches it (all
+    /// sites mode, or programs that use the manual proxy for everything).
     pub fn listed(&self, host: &str) -> bool {
         let host = host.trim_end_matches('.').to_ascii_lowercase();
-        !self.route_all || self.domains.iter().any(|d| host == *d || host.strip_suffix(d.as_str()).is_some_and(|sub| sub.ends_with('.')))
+        self.domains.iter().any(|d| host == *d || host.strip_suffix(d.as_str()).is_some_and(|sub| sub.ends_with('.')))
     }
+}
+
+/// After a strategy change: what worked for a server with the old one goes.
+pub fn forget_learned_ways() {
+    proxy::forget_learned_ways();
 }
 
 /// One site's traffic through Geçit since it started.
@@ -205,7 +211,7 @@ const PAC_LOCAL: &str = r#"  if (isPlainHostName(host) || host === "localhost" |
 /// when Geçit isn't running.
 pub fn pac(port: u16, domains: &[String], http_too: bool, all: bool) -> String {
     let via = format!("PROXY 127.0.0.1:{port}; DIRECT");
-    let mut body = String::from("  host = host.toLowerCase();\n");
+    let mut body = String::from("  host = host.toLowerCase().replace(/\\.$/, \"\");\n");
     body.push_str(PAC_LOCAL);
     if all {
         body.push_str(&format!("  return \"{via}\";\n"));

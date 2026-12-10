@@ -42,11 +42,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
+          # A draft until the Mac app is in it too: Geçit offers an update
+          # only once every platform's file is there.
           gh release create "${{ github.ref_name }}" (Get-ChildItem dist-release | ForEach-Object FullName) `
-            --title "Geçit ${{ github.ref_name }}" --generate-notes
+            --title "Geçit ${{ github.ref_name }}" --generate-notes --draft
 
   macos:
-    # After the Windows job has made the release: adds the Mac app to it.
+    # After the Windows job has made the (draft) release: adds the Mac app
+    # to it and publishes it.
     needs: release
     runs-on: macos-latest
     steps:
@@ -73,3 +76,4 @@ jobs:
           cp "src-tauri/target/universal-apple-darwin/release/bundle/dmg/Gecit_${v}_universal.dmg" "dist-mac/Gecit-${v}-macOS.dmg"
           (cd dist-mac && shasum -a 256 "Gecit-${v}-macOS.dmg" > "Gecit-${v}-macOS.dmg.sha256")
           gh release upload "$GITHUB_REF_NAME" dist-mac/*
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest

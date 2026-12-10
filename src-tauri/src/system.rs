@@ -7,6 +7,30 @@
 //! - Cloudflare WARP, through its own warp-cli;
 //! - starting Geçit at sign-in (Windows: the Run key; macOS: a LaunchAgent).
 
+/// A program's output, or an error if it hasn't finished in `limit` (it's
+/// ended then): warp-cli can hang when its service doesn't answer.
+#[allow(dead_code)]
+fn output_within(cmd: &mut std::process::Command, limit: std::time::Duration) -> std::io::Result<std::process::Output> {
+    use std::process::Stdio;
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    let deadline = std::time::Instant::now() + limit;
+    loop {
+        if child.try_wait()?.is_some() {
+            return child.wait_with_output();
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "no answer in time"));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// How long warp-cli gets.
+#[allow(dead_code)]
+const WARP_LIMIT: std::time::Duration = std::time::Duration::from_secs(15);
+
 #[cfg(windows)]
 mod imp {
     use std::io;
@@ -128,6 +152,7 @@ mod imp {
     pub fn use_script(script: &str, server: &str) -> io::Result<Option<ProxySetting>> {
         let before = proxy_setting()?;
         let ours = before.script.as_deref().is_some_and(is_ours) && before.flags & PROXY_TYPE_AUTO_PROXY_URL != 0;
+        set_restore_at_sign_in(true);
         set_proxy_setting(&ProxySetting {
             flags: PROXY_TYPE_DIRECT | PROXY_TYPE_AUTO_PROXY_URL | PROXY_TYPE_PROXY,
             script: Some(script.to_string()),
@@ -148,7 +173,65 @@ mod imp {
             Some(p) if !p.script.as_deref().is_some_and(is_ours) => p.clone(),
             _ => ProxySetting { flags: PROXY_TYPE_DIRECT, script: None, server: None, bypass: None },
         };
-        set_proxy_setting(&restore)
+        set_proxy_setting(&restore)?;
+        set_restore_at_sign_in(false);
+        Ok(())
+    }
+
+    /// The setting as it is now, unless it's already Geçit's: what to put
+    /// back later, saved before Geçit changes it.
+    pub fn snapshot() -> io::Result<Option<ProxySetting>> {
+        let now = proxy_setting()?;
+        Ok((!now.script.as_deref().is_some_and(is_ours)).then_some(now))
+    }
+
+    /// Whether the setting points at Geçit now.
+    pub fn proxy_is_ours() -> bool {
+        proxy_setting().is_ok_and(|s| s.script.as_deref().is_some_and(is_ours))
+    }
+
+    // ---- When Geçit doesn't close the usual way ----
+    //
+    // Windows' setting outlives Geçit. Should Geçit crash or be ended from
+    // Task Manager, programs would be left asking a proxy that isn't there
+    // (the manual one has no fallback): no internet. A small second Geçit
+    // (`--guard`) waits for the first to end and puts the setting back if
+    // that didn't happen; for a power cut, a RunOnce entry does it at the
+    // next sign-in.
+
+    const RUN_ONCE: &str = r"Software\Microsoft\Windows\CurrentVersion\RunOnce";
+    const RUN_ONCE_VALUE: &str = "GecitProxy";
+
+    /// While the setting is Geçit's: put it back at the next sign-in, should
+    /// Windows go down without Geçit closing.
+    pub fn set_restore_at_sign_in(on: bool) {
+        let Ok((key, _)) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(RUN_ONCE) else { return };
+        if on {
+            if let Ok(exe) = std::env::current_exe() {
+                let _ = key.set_value(RUN_ONCE_VALUE, &format!("\"{}\" --restore-proxy --at-sign-in", exe.display()));
+            }
+        } else {
+            let _ = key.delete_value(RUN_ONCE_VALUE);
+        }
+    }
+
+    /// Start the guard for this process.
+    pub fn start_guard() {
+        let Ok(exe) = std::env::current_exe() else { return };
+        let _ = hidden(std::process::Command::new(exe).args(["--guard", &std::process::id().to_string()])).spawn();
+    }
+
+    /// Block until process `pid` has ended (at once if it isn't there).
+    pub fn wait_for_exit(pid: u32) {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE};
+        unsafe {
+            let h = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+            if !h.is_null() {
+                WaitForSingleObject(h, INFINITE);
+                CloseHandle(h);
+            }
+        }
     }
 
     // ---- Discord ----
@@ -229,7 +312,7 @@ mod imp {
 
     fn run_warp(args: &[&str]) -> io::Result<String> {
         let cli = warp_cli().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Cloudflare WARP isn't installed"))?;
-        let out = hidden(std::process::Command::new(cli).args(args)).output()?;
+        let out = super::output_within(hidden(std::process::Command::new(cli).args(args)), super::WARP_LIMIT)?;
         let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
         if out.status.success() {
             Ok(text)
@@ -470,9 +553,19 @@ mod imp {
             .find(|p| p.is_file())
     }
 
+    fn warp_output(cmd: &mut Command) -> io::Result<String> {
+        let out = super::output_within(cmd, super::WARP_LIMIT)?;
+        let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        if out.status.success() {
+            Ok(text)
+        } else {
+            Err(io::Error::other(text.trim().to_string()))
+        }
+    }
+
     pub fn warp_status() -> Warp {
         let Some(cli) = warp_cli() else { return Warp::default() };
-        match output(Command::new(cli).arg("status")) {
+        match warp_output(Command::new(cli).arg("status")) {
             Ok(text) => {
                 let field = |name: &str| text.lines().find_map(|l| l.trim().strip_prefix(name).map(|v| v.trim().to_string()));
                 let state = field("Status update:").unwrap_or_else(|| text.trim().to_string());
@@ -484,8 +577,23 @@ mod imp {
 
     pub fn set_warp(on: bool) -> io::Result<()> {
         let cli = warp_cli().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Cloudflare WARP isn't installed"))?;
-        output(Command::new(cli).arg(if on { "connect" } else { "disconnect" })).map(|_| ())
+        warp_output(Command::new(cli).arg(if on { "connect" } else { "disconnect" })).map(|_| ())
     }
+
+    pub fn snapshot() -> io::Result<Option<ProxySetting>> {
+        let now = proxy_setting()?;
+        Ok((!(now.flags == 1 && now.script.as_deref().is_some_and(is_ours))).then_some(now))
+    }
+
+    pub fn proxy_is_ours() -> bool {
+        proxy_setting().is_ok_and(|s| s.flags == 1 && s.script.as_deref().is_some_and(is_ours))
+    }
+
+    // macOS falls back to a direct connection when the setup script can't
+    // be fetched, so a Geçit that's gone doesn't cut the internet there.
+    pub fn set_restore_at_sign_in(_: bool) {}
+    pub fn start_guard() {}
+    pub fn wait_for_exit(_: u32) {}
 
     pub fn tint_title_bar(_: *mut core::ffi::c_void, _: bool) {}
 
@@ -556,6 +664,15 @@ mod imp {
     pub fn stop_using_script(_: Option<&ProxySetting>) -> io::Result<()> {
         Ok(())
     }
+    pub fn snapshot() -> io::Result<Option<ProxySetting>> {
+        Ok(None)
+    }
+    pub fn proxy_is_ours() -> bool {
+        false
+    }
+    pub fn set_restore_at_sign_in(_: bool) {}
+    pub fn start_guard() {}
+    pub fn wait_for_exit(_: u32) {}
     pub fn discord_installs() -> Vec<Discord> {
         Vec::new()
     }

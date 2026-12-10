@@ -36,6 +36,17 @@ fn main() {
     let has = |flag: &str| args.iter().any(|a| a == flag);
     let value = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
 
+    // Started by Geçit itself: waits for it to end, then puts the proxy
+    // setting back if it ended without doing so (a crash, Task Manager).
+    if has("--guard") {
+        if let Some(pid) = value("--guard").and_then(|p| p.parse().ok()) {
+            system::wait_for_exit(pid);
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            put_proxy_back_unless_running("Geçit ended without putting the proxy setting back");
+        }
+        return;
+    }
+
     if has("--help") || has("-h") || has("--check") || has("--serve") || has("--restore-proxy") || has("--warp") || has("--update") {
         attach_console();
         init_log(true);
@@ -69,6 +80,15 @@ fn main() {
             }
         } else if has("--update") {
             update_now();
+        } else if has("--restore-proxy") && has("--at-sign-in") {
+            // After Windows went down with Geçit running: unless Geçit is
+            // started again at sign-in, its setting would leave no internet.
+            std::thread::sleep(std::time::Duration::from_secs(20));
+            if !put_proxy_back_unless_running("the proxy setting was still Geçit's at sign-in") {
+                // Geçit started at sign-in: Windows used up the entry it had
+                // set again, so it's set once more for next time.
+                system::set_restore_at_sign_in(true);
+            }
         } else if has("--restore-proxy") {
             let cfg = config::Config::load();
             match system::stop_using_script(cfg.previous_proxy.as_ref()) {
@@ -91,8 +111,38 @@ fn main() {
 
     init_log(false);
     log::info!("Geçit {} starting", env!("CARGO_PKG_VERSION"));
-    update::clean_up();
     gui::run(has("--minimized"));
+}
+
+/// Whether a Geçit answers on `port` (not just any program there).
+fn gecit_answers(port: u16) -> bool {
+    use std::io::{Read, Write};
+    let Ok(mut s) = std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], port)), std::time::Duration::from_secs(2)) else { return false };
+    let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(3)));
+    if s.write_all(b"GET / HTTP/1.0\r\n\r\n").is_err() {
+        return false;
+    }
+    let mut answer = Vec::new();
+    let _ = s.take(4096).read_to_end(&mut answer);
+    String::from_utf8_lossy(&answer).contains("is running")
+}
+
+/// The proxy setting back as it was before Geçit, if it's still Geçit's
+/// and no Geçit is there to answer it. False: a Geçit is running.
+fn put_proxy_back_unless_running(why: &str) -> bool {
+    if !system::proxy_is_ours() {
+        return true;
+    }
+    let cfg = config::Config::load();
+    if gecit_answers(cfg.port) {
+        return false;
+    }
+    init_log(false);
+    match system::stop_using_script(cfg.previous_proxy.as_ref()) {
+        Ok(()) => log::warn!("{why}; put back"),
+        Err(e) => log::error!("{why}; couldn't put it back: {e}"),
+    }
+    true
 }
 
 /// `--update`: the latest version, from the console. A running Geçit isn't
@@ -150,6 +200,7 @@ fn check(hosts: Vec<String>) {
 /// `--serve`: the proxy alone, until Ctrl+C.
 fn serve(port: u16, strategy: Strategy) {
     let cfg = config::Config::load();
+    engine::doh::ENABLED.store(cfg.doh, std::sync::atomic::Ordering::Relaxed);
     let live = Arc::new(RwLock::new(engine::Live { port, strategy, domains: cfg.domains, https_upgrade: cfg.https_upgrade, route_all: cfg.route_all }));
     match engine::Engine::start(port, live, Arc::new(engine::Stats::default())) {
         Ok(e) => {

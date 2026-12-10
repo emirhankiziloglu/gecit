@@ -88,24 +88,41 @@ impl Config {
     pub fn load() -> Config {
         let Some(text) = dir().and_then(|d| std::fs::read_to_string(d.join("config.json")).ok()) else { return Config::default() };
         // A file saved by Notepad or PowerShell may start with a byte-order mark.
-        match serde_json::from_str(text.trim_start_matches('\u{feff}')) {
-            Ok(c) => c,
+        match serde_json::from_str::<Config>(text.trim_start_matches('\u{feff}')) {
+            Ok(mut c) => {
+                if c.port < 1024 {
+                    c.port = DEFAULT_PORT;
+                }
+                c
+            }
             Err(e) => {
-                log::warn!("config.json unreadable ({e}); using the defaults");
+                // Kept aside, not overwritten: it may hold the proxy setting
+                // to put back.
+                log::warn!("config.json unreadable ({e}); using the defaults, the file kept as config.json.bad");
+                if let Some(d) = dir() {
+                    let _ = std::fs::copy(d.join("config.json"), d.join("config.json.bad"));
+                }
                 Config::default()
             }
         }
     }
 
-    pub fn save(&self) {
-        let Some(d) = dir() else { return };
-        let _ = std::fs::create_dir_all(&d);
-        if let Ok(s) = serde_json::to_string_pretty(self) {
-            let tmp = d.join("config.json.tmp");
-            if std::fs::write(&tmp, s).is_ok() {
-                let _ = std::fs::rename(&tmp, d.join("config.json"));
-            }
+    /// Saved, or why it couldn't be (also logged).
+    pub fn save(&self) -> std::io::Result<()> {
+        let r = self.write();
+        if let Err(e) = &r {
+            log::error!("couldn't save config.json: {e}");
         }
+        r
+    }
+
+    fn write(&self) -> std::io::Result<()> {
+        let d = dir().ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "no settings folder"))?;
+        std::fs::create_dir_all(&d)?;
+        let s = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
+        let tmp = d.join("config.json.tmp");
+        std::fs::write(&tmp, s)?;
+        std::fs::rename(&tmp, d.join("config.json"))
     }
 
     /// The PAC file's address (changes with the list, so browsers fetch it again).

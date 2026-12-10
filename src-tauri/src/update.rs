@@ -134,6 +134,8 @@ fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .user_agent(concat!("Gecit/", env!("CARGO_PKG_VERSION"), " (+https://github.com/emirhankiziloglu/gecit)"))
         .connect_timeout(Duration::from_secs(15))
+        // Any read (headers, checksum, a chunk) stalled this long fails.
+        .read_timeout(Duration::from_secs(30))
         .build()
         .map_err(|e| e.to_string())
 }
@@ -197,10 +199,31 @@ async fn latest() -> Result<Option<Found>, String> {
     Ok(Some(Found { version, page, file, checksum }))
 }
 
+/// An update being installed (until Geçit closes for it, or it fails).
+static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The new version couldn't be started: shown, and Update can be tried again.
+pub fn relaunch_failed(e: &str) {
+    log::warn!("update: couldn't start the new version: {e}");
+    set(|v| {
+        v.status = "error";
+        v.progress = None;
+        v.error = Some(format!("couldn't start the new version: {e}"));
+    });
+    BUSY.store(false, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// Download the newer version, check it, and put it in place. On success
 /// Geçit must close (`relaunch` runs the new one once it has).
 pub fn install() -> Result<Installed, String> {
+    // One at a time: a second click mustn't write the same files.
+    if BUSY.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return Err("an update is already being installed".into());
+    }
     let r = install_inner();
+    if r.is_err() {
+        BUSY.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
     if let Err(e) = &r {
         log::warn!("update: {e}");
         set(|v| {
@@ -265,6 +288,7 @@ pub fn clean_up() {
     let _ = std::fs::remove_dir_all(download_dir());
     if let Ok(exe) = std::env::current_exe() {
         let _ = std::fs::remove_file(old_exe(&exe));
+        let _ = std::fs::remove_file(exe.with_extension("new.exe"));
     }
 }
 
@@ -305,14 +329,26 @@ async fn download(url: &str, checksum_url: &str, path: &Path) -> Result<(), Stri
     Ok(())
 }
 
-/// A portable exe: the running one moves aside, the new one takes its name.
+/// A portable exe: the new one is written whole next to it first, then the
+/// running one moves aside and the new one takes its name (two renames, so a
+/// power cut never leaves a half-written exe under that name).
 fn swap_exe(exe: &Path, new: &Path) -> Result<(), String> {
     let old = old_exe(exe);
+    let staged = exe.with_extension("new.exe");
+    // (Flushing needs the file opened for writing on Windows.)
+    std::fs::copy(new, &staged).and_then(|_| std::fs::OpenOptions::new().write(true).open(&staged)?.sync_all()).map_err(|e| {
+        let _ = std::fs::remove_file(&staged);
+        format!("couldn't write next to {}: {e}", exe.display())
+    })?;
     let _ = std::fs::remove_file(&old);
-    std::fs::rename(exe, &old).map_err(|e| format!("couldn't move {}: {e}", exe.display()))?;
-    if let Err(e) = std::fs::copy(new, exe) {
+    if let Err(e) = std::fs::rename(exe, &old) {
+        let _ = std::fs::remove_file(&staged);
+        return Err(format!("couldn't move {}: {e}", exe.display()));
+    }
+    if let Err(e) = std::fs::rename(&staged, exe) {
         let _ = std::fs::rename(&old, exe);
-        return Err(format!("couldn't write {}: {e}", exe.display()));
+        let _ = std::fs::remove_file(&staged);
+        return Err(format!("couldn't put the new version in place: {e}"));
     }
     Ok(())
 }
@@ -348,8 +384,18 @@ fn replace_app(app: &Path, dmg: &Path) -> Result<(), String> {
         }
     }
     let _ = Command::new("/usr/bin/xattr").args(["-dr", "com.apple.quarantine"]).arg(&staged).status();
-    std::fs::remove_dir_all(app).map_err(|e| format!("couldn't remove the old app: {e}"))?;
-    std::fs::rename(&staged, app).map_err(|e| format!("couldn't put the new app in place: {e}"))?;
+    // Old aside, new in, then the old one goes: never a moment with no app.
+    let old = app.with_extension("app.old");
+    let _ = std::fs::remove_dir_all(&old);
+    std::fs::rename(app, &old).map_err(|e| {
+        let _ = std::fs::remove_dir_all(&staged);
+        format!("couldn't move the old app aside: {e}")
+    })?;
+    if let Err(e) = std::fs::rename(&staged, app) {
+        let _ = std::fs::rename(&old, app);
+        return Err(format!("couldn't put the new app in place: {e}"));
+    }
+    let _ = std::fs::remove_dir_all(&old);
     Ok(())
 }
 
@@ -362,14 +408,20 @@ pub fn relaunch(done: Installed) -> Result<(), String> {
             // The setup closes any Geçit still running; wait for this one to
             // put the proxy setting back first. /S: silent; /R: the setup
             // starts the new Geçit when it's done (as the user, not elevated).
-            let script = format!("Start-Sleep -Seconds 3; Start-Process -FilePath {} -ArgumentList '/S','/R'", ps_quote(&setup));
+            let script = format!("{}; Start-Process -FilePath {} -ArgumentList '/S','/R'", wait_for_this(), ps_quote(&setup));
             hidden(Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script]))
         }
         Installed(Kind::Portable(exe), _) => {
-            let script = format!("Start-Sleep -Seconds 3; Start-Process -FilePath {}", ps_quote(&exe));
+            let script = format!("{}; Start-Process -FilePath {}", wait_for_this(), ps_quote(&exe));
             hidden(Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script]))
         }
-        Installed(Kind::MacApp(app), _) => Command::new("/bin/sh").args(["-c", "sleep 2; /usr/bin/open \"$0\""]).arg(app).spawn().map(|_| ()).map_err(|e| e.to_string()),
+        Installed(Kind::MacApp(app), _) => Command::new("/bin/sh")
+            .args(["-c", "n=0; while kill -0 \"$1\" 2>/dev/null && [ $n -lt 3000 ]; do sleep 0.1; n=$((n+1)); done; sleep 0.5; /usr/bin/open \"$0\""])
+            .arg(app)
+            .arg(std::process::id().to_string())
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string()),
         Installed(Kind::Setup(_), None) => Err("no setup to run".into()),
     }
 }
@@ -381,6 +433,12 @@ pub fn relaunch_setup_only(done: Installed) -> Result<(), String> {
         Installed(Kind::Setup(_), Some(setup)) => std::process::Command::new(setup).args(["/S", "/R"]).spawn().map(|_| ()).map_err(|e| e.to_string()),
         _ => Ok(()),
     }
+}
+
+/// PowerShell: until this Geçit has ended (it puts the proxy setting back
+/// first), at most five minutes; then a moment more.
+fn wait_for_this() -> String {
+    format!("Wait-Process -Id {} -Timeout 300 -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500", std::process::id())
 }
 
 fn ps_quote(p: &Path) -> String {

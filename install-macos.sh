@@ -62,9 +62,16 @@ if [ ! -w "$dest" ]; then
   mkdir -p "$dest"
 fi
 
-rm -rf "$dest/Gecit.app"
-ditto "$app" "$dest/Gecit.app"
-xattr -dr com.apple.quarantine "$dest/Gecit.app" 2>/dev/null || true
+# The new app is copied whole first, then swapped in: an interrupted copy
+# never leaves no app (or half of one) behind.
+rm -rf "$dest/Gecit.app.new" "$dest/Gecit.app.old"
+ditto "$app" "$dest/Gecit.app.new"
+xattr -dr com.apple.quarantine "$dest/Gecit.app.new" 2>/dev/null || true
+if [ -d "$dest/Gecit.app" ]; then
+  mv "$dest/Gecit.app" "$dest/Gecit.app.old"
+fi
+mv "$dest/Gecit.app.new" "$dest/Gecit.app"
+rm -rf "$dest/Gecit.app.old"
 
 say "Kuruldu / Installed: $dest/Gecit.app"
 if [ -z "${GECIT_NO_OPEN:-}" ]; then

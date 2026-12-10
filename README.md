@@ -229,6 +229,17 @@ dokunmaz, trafiği okuyamaz. Kaynak kodu açıktır; yaklaşık 2000 satır Rust
 **Roblox oyunu?** Liste tarayıcıdaki roblox.com içindir. Oyun istemcisi Windows proxy ayarını
 kullanmaz.
 
+**Geçit çökerse ya da elektrik giderse internetim gider mi?** Hayır. Geçit açıkken Windows'un proxy
+ayarı Geçit'i gösterir; Geçit beklenmedik şekilde kapanırsa (çökme, Görev Yöneticisi'nden sonlandırma)
+yanında çalışan küçük bir bekçi ayarı hemen eski hâline getirir. Elektrik kesilir ya da Windows çökerse
+bir sonraki oturum açılışında Geçit başlamazsa ayar 20 saniye içinde geri alınır. Kurulum dosyası açık
+Geçit'i kapatırken de ayarı geri alır. Elle düzeltmek için: `gecit --restore-proxy`.
+
+**Bilinen sınırlar.** Şirket ağı gibi internete yalnızca kendi proxy'siyle çıkılan yerlerde Geçit o proxy'yi
+kullanmaz; orada sistem proxy'sini kapat. "Discord'u Geçit ile yeniden başlat" ile açılan Discord, Geçit
+kapatılınca Discord yeniden açılana kadar bağlanamaz. Oyunların ve sesli sohbetin UDP trafiği Geçit'ten
+geçmez (WARP ile geçer).
+
 **Kaldırmak?** Geçit'i kapat (ayar geri döner), "Windows açılınca başlat" açıksa önce kapat, sonra
 exe'yi sil. Ayarlar `%APPDATA%\Gecit` klasöründedir.
 
@@ -289,6 +300,10 @@ small Rust program: no services, drivers, DLL injection or administrator rights.
 - Updates itself: it checks GitHub at start and twice a day, and with one click downloads the new
   version, verifies it against the published SHA-256, installs it and reopens (setup, portable exe and
   Mac app alike).
+- Never leaves Windows without internet: a small guard process puts the proxy setting back if Geçit
+  crashes or is ended from Task Manager, a RunOnce entry does it at the next sign-in after a power cut
+  (unless Geçit starts), and the setup does it when it closes a running Geçit. The setting to put back
+  is saved before Geçit changes it.
 - `gecit --check`, `gecit --serve`, `gecit --restore-proxy`, `gecit --warp on|off|status`,
   `gecit --update` for the command line.
 

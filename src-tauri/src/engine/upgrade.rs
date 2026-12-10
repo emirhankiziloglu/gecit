@@ -123,7 +123,9 @@ pub fn origin_form(head: &str, host: &str, port: u16) -> String {
             break;
         }
         let name = line.split(':').next().unwrap_or_default().trim().to_ascii_lowercase();
-        if name == "proxy-connection" || name == "proxy-authorization" {
+        // One request per connection: should the program reuse it, its next
+        // request (maybe for another site) mustn't reach this server.
+        if name == "proxy-connection" || name == "proxy-authorization" || name == "connection" || name == "keep-alive" {
             continue;
         }
         if name == "host" {
@@ -135,7 +137,7 @@ pub fn origin_form(head: &str, host: &str, port: u16) -> String {
     if !has_host {
         if port == 80 { out.push_str(&format!("Host: {host}\r\n")) } else { out.push_str(&format!("Host: {host}:{port}\r\n")) }
     }
-    out.push_str("\r\n");
+    out.push_str("Connection: close\r\n\r\n");
     out
 }
 
@@ -232,13 +234,13 @@ mod tests {
     #[test]
     fn absolute_to_origin_form() {
         let head = "GET http://dl.google.com/linux/x.deb?a=1 HTTP/1.1\r\nHost: dl.google.com\r\nProxy-Connection: keep-alive\r\nRange: bytes=0-99\r\n\r\n";
-        assert_eq!(origin_form(head, "dl.google.com", 80), "GET /linux/x.deb?a=1 HTTP/1.1\r\nHost: dl.google.com\r\nRange: bytes=0-99\r\n\r\n");
+        assert_eq!(origin_form(head, "dl.google.com", 80), "GET /linux/x.deb?a=1 HTTP/1.1\r\nHost: dl.google.com\r\nRange: bytes=0-99\r\nConnection: close\r\n\r\n");
         let head = "GET http://example.com HTTP/1.1\r\nAccept: */*\r\n\r\n";
-        assert_eq!(origin_form(head, "example.com", 80), "GET / HTTP/1.1\r\nAccept: */*\r\nHost: example.com\r\n\r\n");
+        assert_eq!(origin_form(head, "example.com", 80), "GET / HTTP/1.1\r\nAccept: */*\r\nHost: example.com\r\nConnection: close\r\n\r\n");
         let head = "HEAD http://example.com?x HTTP/1.1\r\nHost: example.com\r\n\r\n";
-        assert_eq!(origin_form(head, "example.com", 80), "HEAD /?x HTTP/1.1\r\nHost: example.com\r\n\r\n");
-        let head = "GET /a HTTP/1.1\r\nHost: example.com\r\n\r\n";
-        assert_eq!(origin_form(head, "example.com", 80), head);
+        assert_eq!(origin_form(head, "example.com", 80), "HEAD /?x HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n");
+        let head = "GET /a HTTP/1.1\r\nHost: example.com\r\nConnection: keep-alive\r\n\r\n";
+        assert_eq!(origin_form(head, "example.com", 80), "GET /a HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n");
     }
 
     #[test]

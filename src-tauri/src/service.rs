@@ -99,6 +99,10 @@ pub struct DiscordView {
     drover: bool,
 }
 
+/// Strategy choices made by hand: a strategy test started before one
+/// doesn't apply its result.
+static MANUAL_PICKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
@@ -195,6 +199,11 @@ impl Core {
     pub fn start(&self) -> Result<(), String> {
         let mut engine = self.engine.lock().unwrap();
         if engine.is_some() {
+            drop(engine);
+            // Running, but the proxy setting may have failed before: again.
+            if self.cfg.lock().unwrap().system_proxy && !self.proxy_on.load(Ordering::Relaxed) {
+                return self.apply_system_proxy(true).inspect_err(|e| *self.error.lock().unwrap() = Some(e.clone()));
+            }
             return Ok(());
         }
         let port = self.cfg.lock().unwrap().port;
@@ -205,12 +214,20 @@ impl Core {
                 *self.error.lock().unwrap() = None;
                 self.stats.reset();
                 if self.cfg.lock().unwrap().system_proxy {
-                    self.apply_system_proxy(true)?;
+                    self.apply_system_proxy(true).inspect_err(|e| *self.error.lock().unwrap() = Some(e.clone()))?;
                 }
                 Ok(())
             }
             Err(e) => {
                 log::error!("couldn't listen on port {port}: {e}");
+                // A setting left pointing at Geçit (a crash) would leave every
+                // program without internet while nothing listens: put it back.
+                if system::proxy_is_ours() {
+                    let previous = self.cfg.lock().unwrap().previous_proxy.clone();
+                    if let Err(e) = system::stop_using_script(previous.as_ref()) {
+                        log::error!("couldn't put Windows' proxy setting back: {e}");
+                    }
+                }
                 let msg = format!("127.0.0.1:{port}: {e}");
                 *self.error.lock().unwrap() = Some(msg.clone());
                 Err(msg)
@@ -229,23 +246,30 @@ impl Core {
         if on {
             let url = self.cfg.lock().unwrap().pac_url();
             let port = self.engine.lock().unwrap().as_ref().map_or(self.cfg.lock().unwrap().port, |e| e.addr.port());
-            let previous = system::use_script(&url, &format!("127.0.0.1:{port}")).map_err(|e| {
+            // What to put back, on disk before anything changes: should
+            // Geçit die right after, it's still known.
+            if let Some(before) = system::snapshot().map_err(|e| e.to_string())? {
+                let mut cfg = self.cfg.lock().unwrap();
+                cfg.previous_proxy = Some(before);
+                cfg.save().map_err(|e| {
+                    log::error!("couldn't save the proxy setting to put back: {e}");
+                    format!("couldn't save settings: {e}")
+                })?;
+            }
+            system::use_script(&url, &format!("127.0.0.1:{port}")).map_err(|e| {
                 log::error!("couldn't set Windows' proxy setting: {e}");
                 e.to_string()
             })?;
-            if previous.is_some() {
-                let mut cfg = self.cfg.lock().unwrap();
-                cfg.previous_proxy = previous;
-                cfg.save();
-            }
             self.proxy_on.store(true, Ordering::Relaxed);
             log::info!("Windows proxy setting: {url}");
-        } else if self.proxy_on.swap(false, Ordering::Relaxed) {
+        } else if self.proxy_on.load(Ordering::Relaxed) {
             let previous = self.cfg.lock().unwrap().previous_proxy.clone();
             system::stop_using_script(previous.as_ref()).map_err(|e| {
                 log::error!("couldn't put Windows' proxy setting back: {e}");
                 e.to_string()
             })?;
+            // Only now: a setting not put back is tried again next time.
+            self.proxy_on.store(false, Ordering::Relaxed);
         }
         Ok(())
     }
@@ -261,13 +285,20 @@ impl Core {
             p.running = true;
         }
         let (probe, live) = (self.probe.clone(), self.live.clone());
+        let picks = MANUAL_PICKS.load(Ordering::SeqCst);
         std::thread::spawn(move || {
             let hosts: Vec<String> = crate::engine::probe::TEST_HOSTS.iter().map(|h| h.to_string()).collect();
             let report = crate::engine::probe::run(&hosts);
             log::info!("strategy test: blocked={} best={:?}", report.blocked, report.best.map(Strategy::label));
             if apply {
                 if let Some(best) = report.best {
-                    live.write().unwrap().strategy = best;
+                    // Unless a strategy was picked (or automatic turned off)
+                    // by hand meanwhile.
+                    let mut l = live.write().unwrap();
+                    if MANUAL_PICKS.load(Ordering::SeqCst) == picks && l.strategy != best {
+                        l.strategy = best;
+                        crate::engine::forget_learned_ways();
+                    }
                 }
             }
             let mut p = probe.lock().unwrap();
@@ -282,16 +313,22 @@ impl Core {
         match key {
             "strategy" => {
                 let s = value.as_str().and_then(Strategy::from_label).ok_or("unknown strategy")?;
+                MANUAL_PICKS.fetch_add(1, Ordering::SeqCst);
                 self.live.write().unwrap().strategy = s;
+                // Ways learned for the old strategy mustn't overrule the new one.
+                crate::engine::forget_learned_ways();
                 let mut cfg = self.cfg.lock().unwrap();
                 cfg.strategy = s;
                 cfg.auto_strategy = false;
             }
-            "auto_strategy" => self.cfg.lock().unwrap().auto_strategy = as_bool()?,
+            "auto_strategy" => {
+                MANUAL_PICKS.fetch_add(1, Ordering::SeqCst);
+                self.cfg.lock().unwrap().auto_strategy = as_bool()?;
+            }
             "system_proxy" => {
                 let on = as_bool()?;
                 self.cfg.lock().unwrap().system_proxy = on;
-                self.cfg.lock().unwrap().save();
+                let _ = self.cfg.lock().unwrap().save();
                 if self.running() {
                     self.apply_system_proxy(on)?;
                 }
@@ -306,7 +343,7 @@ impl Core {
                 let on = as_bool()?;
                 self.live.write().unwrap().route_all = on;
                 self.cfg.lock().unwrap().route_all = on;
-                self.cfg.lock().unwrap().save();
+                let _ = self.cfg.lock().unwrap().save();
                 // A new PAC address, so browsers fetch the new rules.
                 if self.proxy_on.load(Ordering::Relaxed) {
                     self.apply_system_proxy(true)?;
@@ -317,7 +354,7 @@ impl Core {
                 let on = as_bool()?;
                 self.live.write().unwrap().https_upgrade = on;
                 self.cfg.lock().unwrap().https_upgrade = on;
-                self.cfg.lock().unwrap().save();
+                let _ = self.cfg.lock().unwrap().save();
                 // A new PAC address and rules (all http:// through Geçit, or not).
                 if self.proxy_on.load(Ordering::Relaxed) {
                     self.apply_system_proxy(true)?;
@@ -339,11 +376,15 @@ impl Core {
             "port" => {
                 let port = value.as_u64().filter(|p| (1024..=65535).contains(p)).ok_or("port: 1024–65535")? as u16;
                 let was_running = self.running();
+                // A port another program holds: keep the working one.
+                if was_running && port != self.cfg.lock().unwrap().port {
+                    std::net::TcpListener::bind(("127.0.0.1", port)).map_err(|e| format!("127.0.0.1:{port}: {e}"))?;
+                }
                 if was_running {
                     self.stop();
                 }
                 self.cfg.lock().unwrap().port = port;
-                self.cfg.lock().unwrap().save();
+                let _ = self.cfg.lock().unwrap().save();
                 if was_running {
                     self.start()?;
                 }
@@ -363,7 +404,7 @@ impl Core {
                     });
                 self.live.write().unwrap().domains = list.clone();
                 self.cfg.lock().unwrap().domains = list;
-                self.cfg.lock().unwrap().save();
+                let _ = self.cfg.lock().unwrap().save();
                 // A new PAC address, so browsers fetch the new list.
                 if self.proxy_on.load(Ordering::Relaxed) {
                     self.apply_system_proxy(true)?;
@@ -372,7 +413,7 @@ impl Core {
             }
             _ => return Err(format!("unknown setting {key}")),
         }
-        self.cfg.lock().unwrap().save();
+        let _ = self.cfg.lock().unwrap().save();
         Ok(())
     }
 

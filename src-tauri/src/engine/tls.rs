@@ -21,6 +21,16 @@ fn u16_at(b: &[u8], i: usize) -> Option<usize> {
     Some(u16::from_be_bytes([*b.get(i)?, *b.get(i + 1)?]) as usize)
 }
 
+/// Whether a handshake `record` (header included) holds its whole first
+/// message: a ClientHello bigger than one record goes on in the next ones.
+pub fn whole_handshake(record: &[u8]) -> bool {
+    if record.len() < 9 {
+        return false;
+    }
+    let len = (record[6] as usize) << 16 | (record[7] as usize) << 8 | record[8] as usize;
+    4 + len <= record.len() - 5
+}
+
 /// Whether `data` starts like a TLS handshake record (a ClientHello's), and
 /// the length of that whole record (header included).
 pub fn record_len(data: &[u8]) -> Option<usize> {
@@ -153,6 +163,16 @@ pub fn probe_hello(host: &str) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whole_handshakes() {
+        let hello = probe_hello("discord.com");
+        assert!(whole_handshake(&hello));
+        let mut cut = vec![0x16, 3, 1, 0, 8, 1, 0, 1, 0];
+        cut.extend_from_slice(&[0; 4]);
+        assert!(!whole_handshake(&cut));
+        assert!(!whole_handshake(&[0x16, 3, 1]));
+    }
 
     #[test]
     fn finds_the_name_in_a_client_hello() {

@@ -16,7 +16,14 @@ struct Tray {
     icon: tauri::tray::TrayIcon<Wry>,
 }
 
+/// The tray menu brought up to date, on a thread of its own: warp-cli can be
+/// slow, and commands run on the window's thread.
 fn refresh_tray(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || refresh_tray_now(&app));
+}
+
+fn refresh_tray_now(app: &AppHandle) {
     let (Some(core), Some(tray)) = (app.try_state::<Arc<Core>>(), app.try_state::<Tray>()) else { return };
     let running = core.running();
     let _ = tray.toggle.set_text(if running { t("Durdur", "Stop") } else { t("Başlat", "Start") });
@@ -155,7 +162,7 @@ fn install_update(app: AppHandle) {
                 std::thread::sleep(std::time::Duration::from_millis(1200));
                 app.exit(0);
             }
-            Err(e) => log::warn!("update: couldn't start the new version: {e}"),
+            Err(e) => crate::update::relaunch_failed(&e),
         }
     });
 }
@@ -203,7 +210,8 @@ pub fn run(minimized: bool) {
                                 let _ = core.start();
                             }
                         }
-                        refresh_tray(app);
+                        let app = app.clone();
+                        refresh_tray(&app);
                     }
                     "warp" => {
                         let app = app.clone();
@@ -228,13 +236,21 @@ pub fn run(minimized: bool) {
                 .build(app)?;
             app.manage(Tray { toggle, warp, icon });
 
+            // Only now, as the one running Geçit: a second start (which just
+            // brings this window forward) mustn't delete an update under way.
+            crate::update::clean_up();
+            crate::system::start_guard();
             let core = app.state::<Arc<Core>>();
-            let _ = core.start();
+            if let Err(e) = core.start() {
+                log::error!("start: {e}");
+            }
             if core.cfg.lock().unwrap().auto_strategy {
                 core.run_probe(true);
             }
             check_for_updates_now_and_then(core.inner().clone());
-            refresh_tray(app.handle());
+            // warp-cli can be slow: the window doesn't wait for it.
+            let handle = app.handle().clone();
+            refresh_tray(&handle);
             if !minimized {
                 show_window(app.handle());
             }
