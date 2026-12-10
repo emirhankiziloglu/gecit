@@ -9,6 +9,7 @@ mod engine;
 mod gui;
 mod lang;
 mod system;
+mod update;
 
 use engine::desync::Strategy;
 use std::sync::{Arc, RwLock};
@@ -23,6 +24,7 @@ USAGE:
                               run only the proxy (SOCKS5 + HTTP on 127.0.0.1), no window
   gecit --restore-proxy       put Windows' proxy setting back (after a crash)
   gecit --warp on|off|status  connect or disconnect Cloudflare WARP (the installed client)
+  gecit --update              download and install the latest version, if it's newer
 
 STRATEGIES: tlsrec-sni (default), tlsrec-sni-one-segment, tlsrec-multi, tcp-sni, none
 
@@ -34,7 +36,7 @@ fn main() {
     let has = |flag: &str| args.iter().any(|a| a == flag);
     let value = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
 
-    if has("--help") || has("-h") || has("--check") || has("--serve") || has("--restore-proxy") || has("--warp") {
+    if has("--help") || has("-h") || has("--check") || has("--serve") || has("--restore-proxy") || has("--warp") || has("--update") {
         attach_console();
         init_log(true);
         if has("--help") || has("-h") {
@@ -65,6 +67,8 @@ fn main() {
             } else {
                 println!("Cloudflare WARP isn't installed: https://one.one.one.one/");
             }
+        } else if has("--update") {
+            update_now();
         } else if has("--restore-proxy") {
             let cfg = config::Config::load();
             match system::stop_using_script(cfg.previous_proxy.as_ref()) {
@@ -87,7 +91,32 @@ fn main() {
 
     init_log(false);
     log::info!("Geçit {} starting", env!("CARGO_PKG_VERSION"));
+    update::clean_up();
     gui::run(has("--minimized"));
+}
+
+/// `--update`: the latest version, from the console. A running Geçit isn't
+/// restarted (the setup closes it; a portable or Mac one keeps running the
+/// old version until it's opened again).
+fn update_now() {
+    println!("Geçit {}: checking GitHub ...", update::current());
+    match update::check() {
+        Ok(false) => println!("Up to date."),
+        Ok(true) => {
+            println!("Geçit {} is out; downloading ...", update::view().latest.unwrap_or_default());
+            match update::install().and_then(update::relaunch_setup_only) {
+                Ok(()) => println!("Done."),
+                Err(e) => {
+                    eprintln!("Update failed: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        Err(e) => {
+            eprintln!("Couldn't check for updates: {e}");
+            std::process::exit(1);
+        }
+    }
 }
 
 /// `--check`: the strategy table, on the console.

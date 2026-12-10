@@ -1,6 +1,6 @@
 [package]
 name = "gecit"
-version = "0.7.1"
+version = "0.8.0"
 edition = "2021"
 license = "MIT"
 description = "Geçit: DPI bypass for Discord and other blocked sites in Turkey, in one small Rust program. No services, drivers or administrator rights."
@@ -18,6 +18,7 @@ reqwest = { version = "0.12", default-features = false, features = ["native-tls"
 # HTTP downloads fetched over HTTPS (engine/upgrade.rs): Windows' own TLS, as
 # reqwest already uses it.
 native-tls = "0.2"
+sha2 = "0.10"
 tokio-native-tls = "0.3"
 # The window (Material UI in WebView2) and the notification-area icon.
 tauri = { version = "2", features = ["tray-icon"] }

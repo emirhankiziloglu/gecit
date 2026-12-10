@@ -134,13 +134,51 @@ fn quit(app: AppHandle) {
     app.exit(0);
 }
 
+/// Look for a newer version now (the window reads the outcome from the state).
+#[tauri::command]
+fn check_update() {
+    std::thread::spawn(|| {
+        let _ = crate::update::check();
+    });
+}
+
+/// Download, check and install the newer version, then close so the new
+/// one can start (the proxy setting goes back on the way out).
+#[tauri::command]
+fn install_update(app: AppHandle) {
+    std::thread::spawn(move || {
+        let Ok(done) = crate::update::install() else { return };
+        match crate::update::relaunch(done) {
+            Ok(()) => {
+                log::info!("update: closing for the new version");
+                app.exit(0);
+            }
+            Err(e) => log::warn!("update: couldn't start the new version: {e}"),
+        }
+    });
+}
+
+/// With the setting on: a look for a newer version shortly after start,
+/// then every 12 hours.
+fn check_for_updates_now_and_then(core: Arc<Core>) {
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(20));
+        loop {
+            if core.cfg.lock().unwrap().auto_update {
+                let _ = crate::update::check();
+            }
+            std::thread::sleep(std::time::Duration::from_secs(12 * 60 * 60));
+        }
+    });
+}
+
 pub fn run(minimized: bool) {
     let core = Core::new();
     let exit_core = core.clone();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_window(app)))
         .manage(core.clone())
-        .invoke_handler(tauri::generate_handler![get_state, start, stop, set_setting, run_probe, get_discord, restart_discord, restore_proxy, open_logs, open_url, set_title_bar, get_warp, set_warp, quit])
+        .invoke_handler(tauri::generate_handler![get_state, start, stop, set_setting, run_probe, get_discord, restart_discord, restore_proxy, open_logs, open_url, set_title_bar, get_warp, set_warp, quit, check_update, install_update])
         .setup(move |app| {
             let show = MenuItem::with_id(app, "show", t("Geçit'i aç", "Open Geçit"), true, None::<&str>)?;
             let toggle = MenuItem::with_id(app, "toggle", t("Durdur", "Stop"), true, None::<&str>)?;
@@ -193,6 +231,7 @@ pub fn run(minimized: bool) {
             if core.cfg.lock().unwrap().auto_strategy {
                 core.run_probe(true);
             }
+            check_for_updates_now_and_then(core.inner().clone());
             refresh_tray(app.handle());
             if !minimized {
                 show_window(app.handle());

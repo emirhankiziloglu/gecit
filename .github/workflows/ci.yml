@@ -42,6 +42,22 @@ jobs:
         working-directory: src-tauri
       - run: cargo build --release
         working-directory: src-tauri
+      - name: A Gecit.app updates itself from the latest release
+        env:
+          GECIT_NO_OPEN: "1"
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          bash install-macos.sh
+          bin=$(ls /Applications/Gecit.app/Contents/MacOS/ | head -n 1)
+          cp src-tauri/target/release/gecit "/Applications/Gecit.app/Contents/MacOS/$bin"
+          latest=$(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com/repos/${{ github.repository }}/releases/latest | grep -o '"tag_name": *"v[^"]*"' | sed 's/.*"v\(.*\)"/\1/')
+          GECIT_UPDATE_AS_VERSION=0.0.1 "/Applications/Gecit.app/Contents/MacOS/$bin" --update
+          got=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' /Applications/Gecit.app/Contents/Info.plist)
+          echo "latest release $latest, installed $got"
+          test "$got" = "$latest"
+          if cmp -s src-tauri/target/release/gecit "/Applications/Gecit.app/Contents/MacOS/$bin"; then echo "the app wasn't replaced"; exit 1; fi
+          test ! -e /Applications/Gecit.app.new
+          codesign --verify --deep /Applications/Gecit.app
 
   macos-install:
     runs-on: macos-latest

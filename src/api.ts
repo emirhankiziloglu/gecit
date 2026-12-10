@@ -20,6 +20,19 @@ export interface ProbeResult {
   ms: number | null;
 }
 
+export interface UpdateInfo {
+  status: 'idle' | 'checking' | 'downloading' | 'installing' | 'error';
+  /** A newer version, when there is one. */
+  latest: string | null;
+  page: string | null;
+  /** 0 to 1 while downloading. */
+  progress: number | null;
+  error: string | null;
+  checked_at: number | null;
+  /** This copy can replace itself (not one run from a build folder). */
+  can_install: boolean;
+}
+
 export interface GecitState {
   version: string;
   platform: 'windows' | 'macos' | 'linux';
@@ -35,6 +48,8 @@ export interface GecitState {
   route_all: boolean;
   autostart: boolean;
   close_to_tray: boolean;
+  auto_update: boolean;
+  update: UpdateInfo;
   language: 'tr' | 'en' | 'ru' | 'es';
   theme: 'system' | 'light' | 'dark';
   domains: string[];
@@ -91,6 +106,8 @@ export const api = {
   warp: () => call<Warp>('get_warp'),
   setWarp: (on: boolean) => call<Warp>('set_warp', { on }),
   quit: () => call<void>('quit'),
+  checkUpdate: () => call<void>('check_update'),
+  installUpdate: () => call<void>('install_update'),
 };
 
 /** The backend's state, read every `ms`; `refresh` reads it now. */
@@ -117,7 +134,7 @@ export function useGecit(ms = 1000) {
 
 const now = Date.now();
 const mockState: GecitState = {
-  version: '0.7.0',
+  version: '0.8.0',
   platform: 'windows',
   running: true,
   port: 10801,
@@ -131,6 +148,8 @@ const mockState: GecitState = {
   route_all: true,
   autostart: false,
   close_to_tray: true,
+  auto_update: true,
+  update: { status: 'idle', latest: '0.8.1', page: 'https://github.com/emirhankiziloglu/gecit/releases/latest', progress: null, error: null, checked_at: now - 60_000, can_install: true },
   language: 'tr',
   theme: 'system',
   domains: ['discord.com', 'discordapp.com', 'discordapp.net', 'discord.gg', 'discord.media', 'discordcdn.com', 'roblox.com', 'rbxcdn.com', 'wattpad.com'],
@@ -181,6 +200,19 @@ async function mock<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
     case 'set_setting': {
       const { key, value } = args as { key: keyof GecitState; value: never };
       (mockState as unknown as Record<string, unknown>)[key] = value;
+      break;
+    }
+    case 'check_update':
+      mockState.update = { ...mockState.update, status: 'idle', checked_at: Date.now() };
+      break;
+    case 'install_update': {
+      let p = 0;
+      mockState.update = { ...mockState.update, status: 'downloading', progress: 0 };
+      const id = window.setInterval(() => {
+        p += 0.1;
+        mockState.update = p >= 1 ? { ...mockState.update, status: 'installing', progress: null } : { ...mockState.update, progress: p };
+        if (p >= 1) window.clearInterval(id);
+      }, 300);
       break;
     }
     case 'get_warp':

@@ -3,14 +3,19 @@ import { useEffect, useState } from 'react';
 import { api, AUTHOR_URL } from '../api';
 import type { PageProps } from '../App';
 import { useNotify } from '../App';
-import { LANGUAGES, useT } from '../i18n';
+import { formatAgo, LANGUAGES, useLang, useT } from '../i18n';
+import { useUpdateText } from '../UpdateBanner';
 import { PageHeader, Section, SettingRow, SwitchRow } from '../kit';
 
 const REPO = 'https://github.com/emirhankiziloglu/gecit';
 
 export default function Settings({ state, refresh }: PageProps) {
   const t = useT();
+  const lang = useLang();
   const notify = useNotify();
+  const progressText = useUpdateText();
+  const u = state.update;
+  const updating = u.status === 'downloading' || u.status === 'installing';
   const [port, setPort] = useState(String(state.port));
   useEffect(() => setPort(String(state.port)), [state.port]);
   const portNumber = Number(port);
@@ -127,6 +132,58 @@ export default function Settings({ state, refresh }: PageProps) {
                 ))}
               </ToggleButtonGroup>
             }
+          />
+        </Section>
+
+        <Section title={t('Güncellemeler', 'Updates')}>
+          <SettingRow
+            title={u.latest ? t('Geçit {version} hazır', 'Geçit {version} is available', { version: u.latest }) : t('Geçit {version}', 'Geçit {version}', { version: state.version })}
+            description={
+              progressText(u) ??
+              (u.status === 'error' && u.error
+                ? u.latest
+                  ? t('Güncellenemedi: {error}', 'Couldn’t update: {error}', { error: u.error })
+                  : t('Denetlenemedi: {error}', 'Couldn’t check: {error}', { error: u.error })
+                : u.latest
+                  ? t('Şu an {current} kullanıyorsun.', 'You have {current}.', { current: state.version })
+                  : u.checked_at
+                    ? t('Güncel. Son denetim: {ago}', 'Up to date. Last checked {ago}', { ago: formatAgo(u.checked_at, lang) })
+                    : t('Henüz denetlenmedi.', 'Not checked yet.'))
+            }
+            control={
+              u.latest && !updating ? (
+                u.can_install ? (
+                  <Button variant="contained" onClick={async () => { await api.installUpdate(); await refresh(); }}>
+                    {t('Güncelle', 'Update')}
+                  </Button>
+                ) : (
+                  <Button variant="outlined" onClick={() => u.page && api.openUrl(u.page)}>
+                    {t('İndirme sayfası', 'Download page')}
+                  </Button>
+                )
+              ) : (
+                <Button
+                  variant="outlined"
+                  disabled={u.status === 'checking' || updating}
+                  onClick={async () => {
+                    await api.checkUpdate();
+                    await refresh();
+                  }}
+                >
+                  {u.status === 'checking' ? t('Denetleniyor…', 'Checking…') : t('Şimdi denetle', 'Check now')}
+                </Button>
+              )
+            }
+          />
+          <SwitchRow
+            title={t('Güncellemeleri kendiliğinden denetle', 'Check for updates automatically')}
+            description={t(
+              'Geçit açılışta ve günde iki kez GitHub’da yeni sürüm var mı diye bakar. Kurmadan önce sana sorar.',
+              'Geçit looks for a new version on GitHub when it starts and twice a day. It asks before installing anything.',
+            )}
+            checked={state.auto_update}
+            onChange={(v) => set('auto_update', v)}
+            last
           />
         </Section>
 

@@ -59,6 +59,11 @@ başlat** seçeneğini aç.
 Arayüz Türkçe, İngilizce, Rusça ve İspanyolca; dil Windows'un ya da macOS'un dilinden seçilir, **Ayarlar →
 Dil**'den değiştirilebilir.
 
+**Güncelleme:** 0.8.0'dan itibaren Geçit açılışta ve günde iki kez GitHub'da yeni sürüm var mı diye bakar.
+Varsa pencerenin üstünde "Geçit X hazır" yazar; **Güncelle**'ye basınca indirir, yayınlanan SHA-256 ile
+doğrular, kurar ve birkaç saniye içinde yeniden açılır. Setup, portable exe ve Mac'te çalışır; bir şey
+kurmadan önce sorar. Kapatmak için **Ayarlar → Güncellemeler**.
+
 Geçit'in sayfaları:
 
 - **Panel:** Geçit açık mı, Discord'un üç servisine ulaşılıyor mu, hangi siteler Geçit'ten geçti ve ne kadar
@@ -106,6 +111,7 @@ uygulamada bu adresi kullanabilirsin.
 gecit --check                 bu bağlantıda hangi yöntemin işe yaradığını test eder
 gecit --serve [--port N]      yalnızca proxy'yi çalıştırır (pencere yok)
 gecit --restore-proxy         Windows proxy ayarını geri alır (çökme sonrası)
+gecit --update                yeni sürüm varsa indirir ve kurar
 ```
 
 ```text
@@ -269,8 +275,11 @@ small Rust program: no services, drivers, DLL injection or administrator rights.
 - WARP: connects and disconnects the installed Cloudflare WARP client from the dashboard or the tray
   menu, for programs that ignore Windows' proxy setting and for voice chat (a game launcher went from
   5.5 MB/s to ~104 MB/s on the same line).
-- `gecit --check`, `gecit --serve`, `gecit --restore-proxy`, `gecit --warp on|off|status` for the
-  command line.
+- Updates itself: it checks GitHub at start and twice a day, and with one click downloads the new
+  version, verifies it against the published SHA-256, installs it and reopens (setup, portable exe and
+  Mac app alike).
+- `gecit --check`, `gecit --serve`, `gecit --restore-proxy`, `gecit --warp on|off|status`,
+  `gecit --update` for the command line.
 
 Voice audio (UDP) goes directly, and blocks on Discord's IP addresses can't be bypassed this way.
 

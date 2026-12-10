@@ -51,6 +51,8 @@ pub struct Config {
     pub theme: String,
     /// Closing the window keeps Geçit running in the notification area.
     pub close_to_tray: bool,
+    /// Look for a newer version on GitHub at start and twice a day.
+    pub auto_update: bool,
     /// Windows' proxy setting before Geçit changed it (put back on exit).
     pub previous_proxy: Option<ProxySetting>,
 }
@@ -69,6 +71,7 @@ impl Default for Config {
             language: None,
             theme: "system".into(),
             close_to_tray: true,
+            auto_update: true,
             previous_proxy: None,
         }
     }

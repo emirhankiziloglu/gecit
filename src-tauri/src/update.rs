@@ -1,0 +1,426 @@
+//! Updates from the project's GitHub releases, installed from inside Geçit.
+//!
+//! The latest release is read from GitHub's API. When it's newer, the file
+//! for this copy is downloaded: the setup for an installed Geçit, the
+//! portable exe for a portable one, the disk image on a Mac. It must match
+//! the SHA-256 published next to it, or it isn't used. Then:
+//!
+//! - setup: Geçit closes (the proxy setting goes back), the setup runs
+//!   silently and starts the new Geçit;
+//! - portable: the exe is swapped (a running exe can be renamed, not
+//!   overwritten) and the new one started;
+//! - Mac: the app in the disk image replaces this one, and it's opened again.
+//!
+//! Downloads are made by Geçit itself, not a browser, so macOS doesn't mark
+//! them as "from the internet" and opens the new version without asking.
+
+use serde::Serialize;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
+
+const REPO: &str = "emirhankiziloglu/gecit";
+
+/// What the window shows.
+#[derive(Clone, Serialize)]
+pub struct UpdateView {
+    /// "idle", "checking", "downloading", "installing" or "error".
+    pub status: &'static str,
+    /// A newer version, when there is one.
+    pub latest: Option<String>,
+    /// Its release page.
+    pub page: Option<String>,
+    /// Share downloaded (0 to 1), while downloading.
+    pub progress: Option<f64>,
+    pub error: Option<String>,
+    /// When it was last checked (ms since the Unix epoch).
+    pub checked_at: Option<u64>,
+    /// Whether this copy can replace itself (not one run from a build folder).
+    pub can_install: bool,
+}
+
+struct Found {
+    version: String,
+    page: String,
+    /// This copy's file in the release: its name and address.
+    file: Option<(String, String)>,
+    /// The address of that file's `.sha256`.
+    checksum: Option<String>,
+}
+
+struct Updater {
+    view: UpdateView,
+    found: Option<Found>,
+}
+
+fn updater() -> &'static Mutex<Updater> {
+    static U: OnceLock<Mutex<Updater>> = OnceLock::new();
+    U.get_or_init(|| {
+        Mutex::new(Updater {
+            view: UpdateView { status: "idle", latest: None, page: None, progress: None, error: None, checked_at: None, can_install: kind().is_some() },
+            found: None,
+        })
+    })
+}
+
+pub fn view() -> UpdateView {
+    updater().lock().unwrap_or_else(|e| e.into_inner()).view.clone()
+}
+
+fn set(f: impl FnOnce(&mut UpdateView)) {
+    f(&mut updater().lock().unwrap_or_else(|e| e.into_inner()).view);
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+/// This copy's version. `GECIT_UPDATE_AS_VERSION` makes it act older, to
+/// test updating.
+pub fn current() -> String {
+    std::env::var("GECIT_UPDATE_AS_VERSION").unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_string())
+}
+
+fn parse(v: &str) -> Option<(u64, u64, u64)> {
+    let v = v.trim().trim_start_matches('v');
+    let v = v.split(['-', '+']).next()?;
+    let mut parts = v.split('.').map(|p| p.parse::<u64>().ok());
+    Some((parts.next()??, parts.next().flatten().unwrap_or(0), parts.next().flatten().unwrap_or(0)))
+}
+
+/// Whether `candidate` is a newer version than `than`.
+pub fn newer(candidate: &str, than: &str) -> bool {
+    matches!((parse(candidate), parse(than)), (Some(a), Some(b)) if a > b)
+}
+
+/// How this copy was installed.
+#[derive(Clone, Debug, PartialEq)]
+enum Kind {
+    /// By the setup (an uninstaller next to the exe).
+    Setup(PathBuf),
+    /// A single exe.
+    Portable(PathBuf),
+    /// A Mac app bundle.
+    MacApp(PathBuf),
+}
+
+fn kind() -> Option<Kind> {
+    let exe = std::env::current_exe().ok()?;
+    if cfg!(windows) {
+        let dir = exe.parent()?;
+        // One run from a build folder isn't replaced.
+        if exe.components().any(|c| c.as_os_str() == "target") {
+            return None;
+        }
+        return Some(if dir.join("uninstall.exe").exists() { Kind::Setup(exe) } else { Kind::Portable(exe) });
+    }
+    if cfg!(target_os = "macos") {
+        return exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")).map(|p| Kind::MacApp(p.to_path_buf()));
+    }
+    None
+}
+
+/// The release file a `kind` copy updates from.
+fn file_name(kind: &Kind, version: &str) -> String {
+    match kind {
+        Kind::Setup(_) => format!("Gecit-Setup-{version}.exe"),
+        Kind::Portable(_) => format!("gecit-{version}-portable.exe"),
+        Kind::MacApp(_) => format!("Gecit-{version}-macOS.dmg"),
+    }
+}
+
+fn client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .user_agent(concat!("Gecit/", env!("CARGO_PKG_VERSION"), " (+https://github.com/emirhankiziloglu/gecit)"))
+        .connect_timeout(Duration::from_secs(15))
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+fn block_on<T>(f: impl std::future::Future<Output = T>) -> Result<T, String> {
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
+    Ok(rt.block_on(f))
+}
+
+/// Ask GitHub for the latest release; `Ok(true)` when it's newer.
+pub fn check() -> Result<bool, String> {
+    set(|v| {
+        v.status = "checking";
+        v.error = None;
+    });
+    let result = block_on(latest()).and_then(|r| r);
+    let mut u = updater().lock().unwrap_or_else(|e| e.into_inner());
+    u.view.checked_at = Some(now_ms());
+    match result {
+        Ok(found) => {
+            u.view.status = "idle";
+            u.view.latest = found.as_ref().map(|f| f.version.clone());
+            u.view.page = found.as_ref().map(|f| f.page.clone());
+            let newer = found.is_some();
+            if let Some(f) = &found {
+                log::info!("update: Geçit {} is out (this is {})", f.version, current());
+            }
+            u.found = found;
+            Ok(newer)
+        }
+        Err(e) => {
+            log::warn!("update check: {e}");
+            u.view.status = "error";
+            u.view.error = Some(e.clone());
+            Err(e)
+        }
+    }
+}
+
+async fn latest() -> Result<Option<Found>, String> {
+    let release: serde_json::Value = client()?
+        .get(format!("https://api.github.com/repos/{REPO}/releases/latest"))
+        .header("accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|e| format!("GitHub: {e}"))?
+        .error_for_status()
+        .map_err(|e| format!("GitHub: {e}"))?
+        .json()
+        .await
+        .map_err(|e| format!("GitHub: {e}"))?;
+    let version = release["tag_name"].as_str().ok_or("GitHub: no version in the release")?.trim_start_matches('v').to_string();
+    if !newer(&version, &current()) {
+        return Ok(None);
+    }
+    let assets = release["assets"].as_array().cloned().unwrap_or_default();
+    let url_of = |name: &str| assets.iter().find(|a| a["name"].as_str() == Some(name)).and_then(|a| a["browser_download_url"].as_str()).map(str::to_string);
+    let file = kind().map(|k| file_name(&k, &version)).and_then(|name| Some((name.clone(), url_of(&name)?)));
+    let checksum = file.as_ref().and_then(|(name, _)| url_of(&format!("{name}.sha256")));
+    let page = release["html_url"].as_str().map_or_else(|| format!("https://github.com/{REPO}/releases/latest"), str::to_string);
+    Ok(Some(Found { version, page, file, checksum }))
+}
+
+/// Download the newer version, check it, and put it in place. On success
+/// Geçit must close (`relaunch` runs the new one once it has).
+pub fn install() -> Result<Installed, String> {
+    let r = install_inner();
+    if let Err(e) = &r {
+        log::warn!("update: {e}");
+        set(|v| {
+            v.status = "error";
+            v.progress = None;
+            v.error = Some(e.clone());
+        });
+    }
+    r
+}
+
+/// What `install` left to do once Geçit has closed.
+pub struct Installed(Kind, Option<PathBuf>);
+
+fn install_inner() -> Result<Installed, String> {
+    if updater().lock().unwrap_or_else(|e| e.into_inner()).found.is_none() {
+        check()?;
+    }
+    let (version, file, checksum) = {
+        let u = updater().lock().unwrap_or_else(|e| e.into_inner());
+        let f = u.found.as_ref().ok_or("Geçit is up to date")?;
+        (f.version.clone(), f.file.clone(), f.checksum.clone())
+    };
+    let kind = kind().ok_or("this copy of Geçit can't update itself; download the new version from GitHub")?;
+    let (name, url) = file.ok_or_else(|| format!("the {version} release has no {}", file_name(&kind, &version)))?;
+    let checksum = checksum.ok_or_else(|| format!("the {version} release has no checksum for {name}"))?;
+
+    set(|v| {
+        v.status = "downloading";
+        v.progress = Some(0.0);
+        v.error = None;
+    });
+    let dir = download_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(&name);
+    block_on(download(&url, &checksum, &path)).and_then(|r| r)?;
+    log::info!("update: {name} downloaded and checked");
+
+    set(|v| {
+        v.status = "installing";
+        v.progress = None;
+    });
+    match &kind {
+        Kind::Setup(_) => Ok(Installed(kind, Some(path))),
+        Kind::Portable(exe) => {
+            swap_exe(exe, &path)?;
+            Ok(Installed(kind, None))
+        }
+        Kind::MacApp(app) => {
+            replace_app(app, &path)?;
+            Ok(Installed(kind, None))
+        }
+    }
+}
+
+fn download_dir() -> PathBuf {
+    std::env::temp_dir().join("gecit-update")
+}
+
+/// Leftovers of the last update: the downloads, and a portable exe's old copy.
+pub fn clean_up() {
+    let _ = std::fs::remove_dir_all(download_dir());
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = std::fs::remove_file(old_exe(&exe));
+    }
+}
+
+fn old_exe(exe: &Path) -> PathBuf {
+    exe.with_extension("old.exe")
+}
+
+async fn download(url: &str, checksum_url: &str, path: &Path) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+    let client = client()?;
+    let expected = client.get(checksum_url).send().await.and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?.text().await.map_err(|e| e.to_string())?;
+    let expected = expected.split_whitespace().next().unwrap_or_default().to_ascii_lowercase();
+    if expected.len() != 64 {
+        return Err("the release's checksum file is unreadable".into());
+    }
+    let mut response = client.get(url).send().await.and_then(|r| r.error_for_status()).map_err(|e| format!("download: {e}"))?;
+    let total = response.content_length();
+    let mut file = std::fs::File::create(path).map_err(|e| e.to_string())?;
+    let mut hasher = Sha256::new();
+    let mut got = 0u64;
+    loop {
+        let chunk = tokio::time::timeout(Duration::from_secs(30), response.chunk()).await.map_err(|_| "download stalled".to_string())?.map_err(|e| format!("download: {e}"))?;
+        let Some(chunk) = chunk else { break };
+        file.write_all(&chunk).map_err(|e| e.to_string())?;
+        hasher.update(&chunk);
+        got += chunk.len() as u64;
+        if let Some(total) = total.filter(|t| *t > 0) {
+            set(|v| v.progress = Some((got as f64 / total as f64).min(1.0)));
+        }
+    }
+    file.flush().map_err(|e| e.to_string())?;
+    drop(file);
+    let actual = format!("{:x}", hasher.finalize());
+    if actual != expected {
+        let _ = std::fs::remove_file(path);
+        return Err(format!("the download doesn't match its checksum ({actual} ≠ {expected}); nothing was changed"));
+    }
+    Ok(())
+}
+
+/// A portable exe: the running one moves aside, the new one takes its name.
+fn swap_exe(exe: &Path, new: &Path) -> Result<(), String> {
+    let old = old_exe(exe);
+    let _ = std::fs::remove_file(&old);
+    std::fs::rename(exe, &old).map_err(|e| format!("couldn't move {}: {e}", exe.display()))?;
+    if let Err(e) = std::fs::copy(new, exe) {
+        let _ = std::fs::rename(&old, exe);
+        return Err(format!("couldn't write {}: {e}", exe.display()));
+    }
+    Ok(())
+}
+
+/// A Mac app: the disk image's app is copied next to this one, then takes
+/// its place. (A running app's files can be replaced; it keeps the old ones
+/// open until it quits.)
+fn replace_app(app: &Path, dmg: &Path) -> Result<(), String> {
+    use std::process::Command;
+    let mount = download_dir().join("mnt");
+    let _ = std::fs::create_dir_all(&mount);
+    let attached = Command::new("/usr/bin/hdiutil").args(["attach", "-quiet", "-nobrowse", "-readonly", "-mountpoint"]).arg(&mount).arg(dmg).status().map_err(|e| e.to_string())?;
+    if !attached.success() {
+        return Err("couldn't open the disk image".into());
+    }
+    let detach = || {
+        let _ = Command::new("/usr/bin/hdiutil").args(["detach", "-quiet"]).arg(&mount).status();
+    };
+    let source = mount.join("Gecit.app");
+    if !source.is_dir() {
+        detach();
+        return Err("the disk image has no Gecit.app".into());
+    }
+    let staged = app.with_extension("app.new");
+    let _ = std::fs::remove_dir_all(&staged);
+    let copied = Command::new("/usr/bin/ditto").arg(&source).arg(&staged).status();
+    detach();
+    match copied {
+        Ok(s) if s.success() => {}
+        _ => {
+            let _ = std::fs::remove_dir_all(&staged);
+            return Err(format!("couldn't write next to {} (no permission?)", app.display()));
+        }
+    }
+    let _ = Command::new("/usr/bin/xattr").args(["-dr", "com.apple.quarantine"]).arg(&staged).status();
+    std::fs::remove_dir_all(app).map_err(|e| format!("couldn't remove the old app: {e}"))?;
+    std::fs::rename(&staged, app).map_err(|e| format!("couldn't put the new app in place: {e}"))?;
+    Ok(())
+}
+
+/// Start the new version once this process has ended (`gui`: Geçit closes
+/// right after). The setup is run here too, silently.
+pub fn relaunch(done: Installed) -> Result<(), String> {
+    use std::process::Command;
+    match done {
+        Installed(Kind::Setup(_), Some(setup)) => {
+            // The setup closes any Geçit still running; wait for this one to
+            // put the proxy setting back first. /S: silent; /R: the setup
+            // starts the new Geçit when it's done (as the user, not elevated).
+            let script = format!("Start-Sleep -Seconds 2; Start-Process -FilePath {} -ArgumentList '/S','/R'", ps_quote(&setup));
+            hidden(Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script]))
+        }
+        Installed(Kind::Portable(exe), _) => {
+            let script = format!("Start-Sleep -Seconds 2; Start-Process -FilePath {}", ps_quote(&exe));
+            hidden(Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script]))
+        }
+        Installed(Kind::MacApp(app), _) => Command::new("/bin/sh").args(["-c", "sleep 2; /usr/bin/open \"$0\""]).arg(app).spawn().map(|_| ()).map_err(|e| e.to_string()),
+        Installed(Kind::Setup(_), None) => Err("no setup to run".into()),
+    }
+}
+
+/// From the console: only the setup is run (it closes a running Geçit and
+/// starts the new one); a portable exe or Mac app is already replaced.
+pub fn relaunch_setup_only(done: Installed) -> Result<(), String> {
+    match done {
+        Installed(Kind::Setup(_), Some(setup)) => std::process::Command::new(setup).args(["/S", "/R"]).spawn().map(|_| ()).map_err(|e| e.to_string()),
+        _ => Ok(()),
+    }
+}
+
+fn ps_quote(p: &Path) -> String {
+    format!("'{}'", p.display().to_string().replace('\'', "''"))
+}
+
+fn hidden(cmd: &mut std::process::Command) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // No window, and not ended with this process.
+        cmd.creation_flags(0x0800_0000 | 0x0000_0008);
+    }
+    cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions() {
+        assert!(newer("0.8.0", "0.7.1"));
+        assert!(newer("v0.7.10", "0.7.9"));
+        assert!(newer("1.0.0", "0.99.99"));
+        assert!(!newer("0.7.1", "0.7.1"));
+        assert!(!newer("0.7.0", "0.7.1"));
+        assert!(!newer("garbage", "0.7.1"));
+        assert_eq!(parse("0.8.0-beta.1"), Some((0, 8, 0)));
+    }
+
+    #[test]
+    fn file_names_match_the_release() {
+        assert_eq!(file_name(&Kind::Setup(PathBuf::new()), "0.8.0"), "Gecit-Setup-0.8.0.exe");
+        assert_eq!(file_name(&Kind::Portable(PathBuf::new()), "0.8.0"), "gecit-0.8.0-portable.exe");
+        assert_eq!(file_name(&Kind::MacApp(PathBuf::new()), "0.8.0"), "Gecit-0.8.0-macOS.dmg");
+    }
+
+    #[test]
+    fn old_copy_name() {
+        assert_eq!(old_exe(Path::new(r"C:\x\gecit.exe")), PathBuf::from(r"C:\x\gecit.old.exe"));
+    }
+}

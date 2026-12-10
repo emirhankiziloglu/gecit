@@ -45,6 +45,8 @@ pub struct State {
     route_all: bool,
     autostart: bool,
     close_to_tray: bool,
+    auto_update: bool,
+    update: crate::update::UpdateView,
     language: String,
     theme: String,
     domains: Vec<String>,
@@ -144,6 +146,8 @@ impl Core {
             route_all: cfg.route_all,
             autostart: system::autostart(),
             close_to_tray: cfg.close_to_tray,
+            auto_update: cfg.auto_update,
+            update: crate::update::view(),
             language: crate::lang::code().into(),
             theme: cfg.theme.clone(),
             pac_url: cfg.pac_url(),
@@ -322,6 +326,7 @@ impl Core {
             }
             "autostart" => system::set_autostart(as_bool()?).map_err(|e| e.to_string())?,
             "close_to_tray" => self.cfg.lock().unwrap().close_to_tray = as_bool()?,
+            "auto_update" => self.cfg.lock().unwrap().auto_update = as_bool()?,
             "language" => {
                 let l = value.as_str().filter(|l| crate::lang::CODES.contains(l)).ok_or("language: tr, en, ru or es")?;
                 crate::lang::set(l);

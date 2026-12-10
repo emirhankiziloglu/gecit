@@ -15,6 +15,7 @@ import Method from './pages/Method';
 import Settings from './pages/Settings';
 import Sites from './pages/Sites';
 import TitleBar from './TitleBar';
+import UpdateBanner from './UpdateBanner';
 
 export type Page = 'dashboard' | 'method' | 'sites' | 'apps' | 'settings';
 
@@ -152,6 +153,7 @@ export default function App() {
             })}
           >
             <Box sx={{ maxWidth: 1040, mx: 'auto', px: { xs: 2, md: 4 }, py: 4 }}>
+              <UpdateBanner state={state} refresh={refresh} />
               {page === 'dashboard' && <Dashboard {...props} />}
               {page === 'method' && <Method {...props} />}
               {page === 'sites' && <Sites {...props} />}
