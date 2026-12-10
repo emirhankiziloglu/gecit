@@ -76,10 +76,13 @@ fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
+/// A test's variable: makes this copy act as an older version.
+const AS_VERSION: &str = "GECIT_UPDATE_AS_VERSION";
+
 /// This copy's version. `GECIT_UPDATE_AS_VERSION` makes it act older, to
 /// test updating.
 pub fn current() -> String {
-    std::env::var("GECIT_UPDATE_AS_VERSION").unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_string())
+    std::env::var(AS_VERSION).unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_string())
 }
 
 fn parse(v: &str) -> Option<(u64, u64, u64)> {
@@ -420,6 +423,7 @@ pub fn relaunch(done: Installed) -> Result<(), String> {
             hidden(Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script]))
         }
         Installed(Kind::MacApp(app), _) => Command::new("/bin/sh")
+            .env_remove(AS_VERSION)
             .args(["-c", "n=0; while kill -0 \"$1\" 2>/dev/null && [ $n -lt 3000 ]; do sleep 0.1; n=$((n+1)); done; sleep 0.5; /usr/bin/open \"$0\""])
             .arg(app)
             .arg(std::process::id().to_string())
@@ -434,7 +438,7 @@ pub fn relaunch(done: Installed) -> Result<(), String> {
 /// starts the new one); a portable exe or Mac app is already replaced.
 pub fn relaunch_setup_only(done: Installed) -> Result<(), String> {
     match done {
-        Installed(Kind::Setup(_), Some(setup)) => std::process::Command::new(setup).args(["/S", "/R"]).spawn().map(|_| ()).map_err(|e| e.to_string()),
+        Installed(Kind::Setup(_), Some(setup)) => std::process::Command::new(setup).env_remove(AS_VERSION).args(["/S", "/R"]).spawn().map(|_| ()).map_err(|e| e.to_string()),
         _ => Ok(()),
     }
 }
@@ -457,7 +461,8 @@ fn hidden(cmd: &mut std::process::Command) -> Result<(), String> {
         // started that way never runs. A child outlives Geçit anyway.)
         cmd.creation_flags(0x0800_0000);
     }
-    cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
+    // A test's "act older" mustn't reach the new version.
+    cmd.env_remove(AS_VERSION).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
