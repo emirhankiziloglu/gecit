@@ -41,6 +41,11 @@ impl Strategy {
         }
     }
 
+    /// Whether the ClientHello goes out in more than one TLS record.
+    pub fn splits_records(self) -> bool {
+        matches!(self, Strategy::TlsrecSni | Strategy::TlsrecSniOneSegment | Strategy::TlsrecMulti)
+    }
+
     pub fn from_label(s: &str) -> Option<Strategy> {
         [Strategy::None].into_iter().chain(Self::BYPASSES).find(|x| x.label() == s)
     }

@@ -30,6 +30,15 @@ pub struct Live {
     pub route_all: bool,
 }
 
+impl Live {
+    /// Whether `host` is one of the sites Geçit is for (a listed site or a
+    /// subdomain of one), rather than any site reached in all-sites mode.
+    pub fn listed(&self, host: &str) -> bool {
+        let host = host.trim_end_matches('.').to_ascii_lowercase();
+        !self.route_all || self.domains.iter().any(|d| host == *d || host.strip_suffix(d.as_str()).is_some_and(|sub| sub.ends_with('.')))
+    }
+}
+
 /// One site's traffic through Geçit since it started.
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct HostStat {

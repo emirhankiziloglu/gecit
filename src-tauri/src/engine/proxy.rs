@@ -9,7 +9,7 @@
 //! can't read it.
 
 use super::{doh, tls, Live, Stats, Strategy};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -322,12 +322,18 @@ async fn relay(mut client: TcpStream, mut upstream: TcpStream, mut first: Vec<u8
             }
             first.extend_from_slice(&more[..got]);
         }
-        let chosen = live.read().unwrap_or_else(|e| e.into_inner()).strategy;
+        let (chosen, listed) = {
+            let l = live.read().unwrap_or_else(|e| e.into_inner());
+            (l.strategy, l.listed(host))
+        };
         let (hello, rest) = first.split_at(want);
-        let plan = attempts(learned(&key).unwrap_or(chosen));
+        let mut plan: VecDeque<Strategy> = attempts(learned(&key).unwrap_or(chosen), listed).into();
+        let mut tried: Vec<Strategy> = Vec::new();
         let mut upstream = Some(upstream);
-        for (turn, &strategy) in plan.iter().enumerate() {
-            let last = turn + 1 == plan.len();
+        while let Some(strategy) = plan.pop_front() {
+            let turn = tried.len();
+            tried.push(strategy);
+            let last = plan.is_empty();
             let up = match upstream.take() {
                 Some(up) => Ok(up),
                 None => connect(host, port, &stats, turn).await,
@@ -347,26 +353,43 @@ async fn relay(mut client: TcpStream, mut upstream: TcpStream, mut first: Vec<u8
                 log::debug!("{host}:{port}: ClientHello as {} not sent ({e})", strategy.label());
                 continue;
             }
-            if last {
-                // Out of other ways: whatever comes, whenever it comes.
-                return pipe(client, up, &stats, &key, first.len() as u64, 0).await;
-            }
             // The server's first answer, or a sign the ClientHello was
-            // stopped: a reset, the connection closed, or silence.
+            // stopped: a reset, the connection closed, or silence. Out of
+            // other ways, it gets as long as it needs.
+            let wait = if last {
+                LAST_ANSWER
+            } else if listed {
+                FIRST_ANSWER
+            } else {
+                OTHER_FIRST_ANSWER
+            };
             let mut reply = vec![0u8; 16 * 1024];
-            let why = match tokio::time::timeout(FIRST_ANSWER, up.read(&mut reply)).await {
+            let why = match tokio::time::timeout(wait, up.read(&mut reply)).await {
                 Ok(Ok(n)) if n > 0 => {
-                    if turn > 0 {
-                        log::info!("{host}:{port}: no answer as {}; {} worked", plan[0].label(), strategy.label());
+                    let refused = refuses_split_hello(&reply[..n], strategy);
+                    let then: Vec<Strategy> = if refused { whole_hello_ways(&tried) } else { Vec::new() };
+                    if then.is_empty() {
+                        if turn > 0 {
+                            log::info!("{host}:{port}: no answer as {}; {} worked", tried[0].label(), strategy.label());
+                        }
+                        learn(&key, strategy, chosen);
+                        client.write_all(&reply[..n]).await?;
+                        return pipe(client, up, &stats, &key, first.len() as u64, n as u64).await;
                     }
-                    learn(&key, strategy, chosen);
-                    client.write_all(&reply[..n]).await?;
-                    return pipe(client, up, &stats, &key, first.len() as u64, n as u64).await;
+                    // This server won't take a ClientHello in pieces of TLS
+                    // records; other record splits won't do either.
+                    plan = then.into();
+                    "a TLS alert".to_string()
                 }
                 Ok(Ok(_)) => "closed".to_string(),
                 Ok(Err(e)) => e.to_string(),
-                Err(_) => format!("nothing in {}s", FIRST_ANSWER.as_secs()),
+                Err(_) => format!("nothing in {:.1}s", wait.as_secs_f32()),
             };
+            if plan.is_empty() && !why.starts_with("nothing") && strategy.splits_records() {
+                // Turned away straight off each time: possibly the server,
+                // not a filter, refusing the split.
+                plan = whole_hello_ways(&tried).into();
+            }
             log::debug!("{host}:{port}: ClientHello for {} as {} unanswered ({why}); trying again", tls::sni(hello).unwrap_or("(no name)"), strategy.label());
         }
         return Ok(());
@@ -419,28 +442,59 @@ async fn pipe<U: AsyncRead + AsyncWrite + Unpin>(mut client: TcpStream, mut upst
 // sent again on a new connection, the next way, before the app notices.
 // The app's TLS hasn't started yet, so nothing is lost. A way that worked
 // after the chosen one failed is used first for that server for a while.
+//
+// Not every server takes a ClientHello in several TLS records: some answer
+// with an alert, some (Microsoft's, with a browser's big post-quantum
+// ClientHello) say nothing. For a listed site that's most likely the filter,
+// so the other TLS-record ways come next; for any other site (all-sites
+// mode) the ClientHello goes whole next, split across TCP segments, then as
+// it is.
 
 /// How long a server gets to answer a ClientHello before it's sent again.
 const FIRST_ANSWER: Duration = Duration::from_secs(4);
+/// The same for a site off the list: a whole ClientHello comes next, and
+/// that's fine for any server that isn't filtered.
+const OTHER_FIRST_ANSWER: Duration = Duration::from_millis(2500);
+/// How long the last way tried gets.
+const LAST_ANSWER: Duration = Duration::from_secs(60);
 /// How long a way found by trying again is kept for its server.
 const LEARNED_FOR: Duration = Duration::from_secs(10 * 60);
+/// How long it's kept when the server refused the TLS-record split (that's
+/// how the server is, not a filter's mood).
+const WHOLE_LEARNED_FOR: Duration = Duration::from_secs(6 * 60 * 60);
 
-/// The ways to try for one connection: `first`, then the other TLS-record
-/// ones (with no bypass chosen, just that).
-fn attempts(first: Strategy) -> Vec<Strategy> {
+/// Some servers answer a ClientHello split into several TLS records with a
+/// fatal alert (it's allowed, but many TLS stacks never accept it).
+fn refuses_split_hello(reply: &[u8], strategy: Strategy) -> bool {
+    reply.first() == Some(&0x15) && strategy.splits_records()
+}
+
+/// For a server that refuses a ClientHello in pieces of TLS records: the
+/// ClientHello in one record split across TCP segments, then as it is.
+fn whole_hello_ways(tried: &[Strategy]) -> Vec<Strategy> {
+    [Strategy::TcpSni, Strategy::None].into_iter().filter(|s| !tried.contains(s)).collect()
+}
+
+/// The ways to try for one connection: `first`, then for a `listed` site
+/// the other TLS-record ones, for any other the whole-ClientHello ones and
+/// one more TLS-record way (with no bypass chosen, just that).
+fn attempts(first: Strategy, listed: bool) -> Vec<Strategy> {
     if first == Strategy::None {
         return vec![first];
     }
+    let records = [Strategy::TlsrecSniOneSegment, Strategy::TlsrecSni, Strategy::TlsrecMulti];
+    let (next, len) = if listed { (records.to_vec(), 3) } else { ([Strategy::TcpSni, Strategy::None].into_iter().chain(records).collect(), 4) };
     let mut plan = vec![first];
-    for s in [Strategy::TlsrecSniOneSegment, Strategy::TlsrecSni, Strategy::TlsrecMulti] {
+    for s in next {
         if !plan.contains(&s) {
             plan.push(s);
         }
     }
-    plan.truncate(3);
+    plan.truncate(len);
     plan
 }
 
+/// Per server: the way that worked after the chosen one didn't, and until when.
 fn learned_ways() -> &'static Mutex<HashMap<String, (Strategy, Instant)>> {
     static L: OnceLock<Mutex<HashMap<String, (Strategy, Instant)>>> = OnceLock::new();
     L.get_or_init(Default::default)
@@ -449,7 +503,7 @@ fn learned_ways() -> &'static Mutex<HashMap<String, (Strategy, Instant)>> {
 /// The way that last worked for `key` after the chosen one didn't.
 fn learned(key: &str) -> Option<Strategy> {
     let ways = learned_ways().lock().unwrap_or_else(|e| e.into_inner());
-    ways.get(key).filter(|(_, at)| at.elapsed() < LEARNED_FOR).map(|(s, _)| *s)
+    ways.get(key).filter(|(_, until)| Instant::now() < *until).map(|(s, _)| *s)
 }
 
 fn learn(key: &str, worked: Strategy, chosen: Strategy) {
@@ -457,7 +511,8 @@ fn learn(key: &str, worked: Strategy, chosen: Strategy) {
     if worked == chosen {
         ways.remove(key);
     } else {
-        ways.insert(key.to_string(), (worked, Instant::now()));
+        let keep = if chosen.splits_records() && !worked.splits_records() { WHOLE_LEARNED_FOR } else { LEARNED_FOR };
+        ways.insert(key.to_string(), (worked, Instant::now() + keep));
     }
 }
 
@@ -487,10 +542,29 @@ mod tests {
     #[test]
     fn fallbacks_are_the_other_tls_record_ways() {
         use Strategy::*;
-        assert_eq!(attempts(TlsrecSni), vec![TlsrecSni, TlsrecSniOneSegment, TlsrecMulti]);
-        assert_eq!(attempts(TlsrecSniOneSegment), vec![TlsrecSniOneSegment, TlsrecSni, TlsrecMulti]);
-        assert_eq!(attempts(TcpSni), vec![TcpSni, TlsrecSniOneSegment, TlsrecSni]);
-        assert_eq!(attempts(None), vec![None]);
+        assert_eq!(attempts(TlsrecSni, true), vec![TlsrecSni, TlsrecSniOneSegment, TlsrecMulti]);
+        assert_eq!(attempts(TlsrecSniOneSegment, true), vec![TlsrecSniOneSegment, TlsrecSni, TlsrecMulti]);
+        assert_eq!(attempts(TcpSni, true), vec![TcpSni, TlsrecSniOneSegment, TlsrecSni]);
+        assert_eq!(attempts(None, true), vec![None]);
+    }
+
+    #[test]
+    fn other_sites_fall_back_to_a_whole_client_hello() {
+        use Strategy::*;
+        assert_eq!(attempts(TlsrecSni, false), vec![TlsrecSni, TcpSni, None, TlsrecSniOneSegment]);
+        assert_eq!(attempts(TcpSni, false), vec![TcpSni, None, TlsrecSniOneSegment, TlsrecSni]);
+        assert_eq!(attempts(None, false), vec![None]);
+        assert_eq!(whole_hello_ways(&[TlsrecSni, TcpSni]), vec![None]);
+    }
+
+    #[test]
+    fn listed_sites() {
+        let live = |all| Live { port: 1, strategy: Strategy::TlsrecSni, domains: vec!["discord.com".into()], https_upgrade: false, route_all: all };
+        assert!(live(true).listed("discord.com"));
+        assert!(live(true).listed("Gateway.Discord.com."));
+        assert!(!live(true).listed("notdiscord.com"));
+        assert!(!live(true).listed("microsoft.com"));
+        assert!(live(false).listed("microsoft.com"));
     }
 
     /// A ClientHello the server drops (as a filter's reset would) is sent
@@ -515,9 +589,91 @@ mod tests {
             }
         });
 
+        let mut app = app_through_proxy(server_port, true).await;
+        app.write_all(&tls::probe_hello("discord.com")).await.unwrap();
+        let mut answer = [0u8; 5];
+        tokio::time::timeout(Duration::from_secs(10), app.read_exact(&mut answer)).await.expect("no answer").unwrap();
+        assert_eq!(&answer, b"\x16\x03\x03hi");
+        assert_eq!(learned(&format!("127.0.0.1:{server_port}")), Some(Strategy::TlsrecSniOneSegment));
+    }
+
+    /// A server that answers a ClientHello in several TLS records with an
+    /// alert gets it in one record (split across TCP segments) instead.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_server_refusing_split_records_gets_one_record() {
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let server_port = server.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            loop {
+                let (mut s, _) = server.accept().await.unwrap();
+                let mut got = Vec::new();
+                let mut buf = vec![0u8; 4096];
+                while let Ok(Ok(n)) = tokio::time::timeout(Duration::from_millis(300), s.read(&mut buf)).await {
+                    if n == 0 {
+                        break;
+                    }
+                    got.extend_from_slice(&buf[..n]);
+                }
+                if tls::record_len(&got) == Some(got.len()) {
+                    s.write_all(b"\x16\x03\x03ok").await.unwrap();
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                } else {
+                    // handshake_failure, like nginx/OpenSSL builds that refuse it
+                    s.write_all(b"\x15\x03\x03\x00\x02\x02\x28").await.unwrap();
+                }
+            }
+        });
+
+        let mut app = app_through_proxy(server_port, true).await;
+        app.write_all(&tls::probe_hello("example.com")).await.unwrap();
+        let mut answer = [0u8; 5];
+        tokio::time::timeout(Duration::from_secs(10), app.read_exact(&mut answer)).await.expect("no answer").unwrap();
+        assert_eq!(&answer, b"\x16\x03\x03ok");
+        assert_eq!(learned(&format!("127.0.0.1:{server_port}")), Some(Strategy::TcpSni));
+    }
+
+    /// A site off the list whose server says nothing to a ClientHello in
+    /// several TLS records gets it whole next.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn another_site_silent_to_split_records_gets_one_record() {
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let server_port = server.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            loop {
+                let (mut s, _) = server.accept().await.unwrap();
+                tokio::spawn(async move {
+                    let mut got = Vec::new();
+                    let mut buf = vec![0u8; 4096];
+                    while let Ok(Ok(n)) = tokio::time::timeout(Duration::from_millis(300), s.read(&mut buf)).await {
+                        if n == 0 {
+                            break;
+                        }
+                        got.extend_from_slice(&buf[..n]);
+                    }
+                    if tls::record_len(&got) == Some(got.len()) {
+                        s.write_all(b"ok").await.unwrap();
+                    }
+                    tokio::time::sleep(Duration::from_secs(8)).await;
+                });
+            }
+        });
+
+        let mut app = app_through_proxy(server_port, false).await;
+        app.write_all(&tls::probe_hello("example.org")).await.unwrap();
+        let mut answer = [0u8; 5];
+        tokio::time::timeout(Duration::from_secs(10), app.read_exact(&mut answer)).await.expect("no answer").unwrap();
+        assert_eq!(&answer, b"ok");
+        assert_eq!(learned(&format!("127.0.0.1:{server_port}")), Some(Strategy::TcpSni));
+    }
+
+    /// An app connected through a proxy (tlsrec-sni, all sites) to the
+    /// server on `server_port`, the tunnel set up; `listed`, the server is
+    /// one of the proxy's sites.
+    async fn app_through_proxy(server_port: u16, listed: bool) -> TcpStream {
         let proxy = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let proxy_addr = proxy.local_addr().unwrap();
-        let live = Arc::new(RwLock::new(Live { port: proxy_addr.port(), strategy: Strategy::TlsrecSni, domains: Vec::new(), https_upgrade: false, route_all: true }));
+        let domains = if listed { vec!["127.0.0.1".to_string()] } else { Vec::new() };
+        let live = Arc::new(RwLock::new(Live { port: proxy_addr.port(), strategy: Strategy::TlsrecSni, domains, https_upgrade: false, route_all: true }));
         tokio::spawn(async move {
             let (c, _) = proxy.accept().await.unwrap();
             let _ = handle(c, live, Arc::new(Stats::default())).await;
@@ -532,11 +688,7 @@ mod tests {
             established.push(b[0]);
         }
         assert!(established.starts_with(b"HTTP/1.1 200"));
-        app.write_all(&tls::probe_hello("discord.com")).await.unwrap();
-        let mut answer = [0u8; 5];
-        tokio::time::timeout(Duration::from_secs(10), app.read_exact(&mut answer)).await.expect("no answer").unwrap();
-        assert_eq!(&answer, b"\x16\x03\x03hi");
-        assert_eq!(learned(&format!("127.0.0.1:{server_port}")), Some(Strategy::TlsrecSniOneSegment));
+        app
     }
 
     #[test]

@@ -161,6 +161,14 @@ yöntemleriyle tekrar gönderir. Uygulamanın TLS'i henüz başlamadığı için
 bekleyip durmaz. İşe yarayan yöntem o sunucu için 10 dakika önce denenir. Ölçüm: engellenen `tcp-sni`
 seçiliyken discord.com 0,23 saniyede açıldı, Geçit tek paket yöntemine kendisi geçti.
 
+**Bölünmüş ClientHello'yu kabul etmeyen siteler.** Bazı sunucular birkaç TLS kaydına bölünmüş
+ClientHello'yu kabul etmiyor: temizmama.com hata (TLS alert) döndürüyor; Microsoft'un sunucuları
+(login.microsoftonline.com, bing.com, …) tarayıcının büyük ClientHello'suna hiç cevap vermiyor. Sunucu
+hata döndürürse Geçit ClientHello'yu tek kayıt hâlinde (`tcp-sni`), o da olmazsa olduğu gibi gönderir.
+Listede olmayan bir site (tüm siteler modu) 2,5 saniye sessiz kalırsa da aynısı yapılır. Listedeki
+siteler için sessizlik filtre demek olduğundan önce diğer TLS kaydı yöntemleri denenir. Sunucunun
+istediği yol 6 saat hatırlanır, yani yalnızca ilk bağlantı bekler.
+
 Şifreli DNS bir an cevap vermezse o adın son bilinen adresi kullanılır, servis sağlayıcının DNS'ine
 hemen düşülmez.
 
@@ -261,6 +269,9 @@ small Rust program: no services, drivers, DLL injection or administrator rights.
   second, versus minutes for blockcheck) and uses the one that works. A ClientHello the server
   doesn't answer within 4 seconds (reset, closed or silent) is sent again on a new connection with the
   other TLS-record strategies, before the app notices; what worked is used first for that server.
+  Servers that refuse a ClientHello split into TLS records (an alert, as temizmama.com sends, or
+  silence, as Microsoft's do with a browser's ClientHello) get it in one record, then as it is; a site
+  off the list gets that after 2.5 seconds of silence.
 - Points Windows' proxy setting (a PAC file) at itself for every site by default, like SplitWire's ByeDPI
   tunnel, with no list to keep (local addresses go directly); a "listed sites only" mode is still there.
   Restores the setting on exit.
