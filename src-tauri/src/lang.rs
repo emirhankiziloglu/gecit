@@ -16,7 +16,21 @@ fn detect() -> bool {
         // Primary language 0x1f is Turkish; GeoID 235 is Turkey.
         GetUserDefaultUILanguage() & 0x3ff == 0x1f || GetUserDefaultLCID() & 0x3ff == 0x1f || GetUserGeoID(GEOCLASS_NATION) == 235
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        // The first preferred language, or a Turkish region.
+        let read = |key: &str| {
+            std::process::Command::new("/usr/bin/defaults")
+                .args(["read", "-g", key])
+                .output()
+                .map(|o| String::from_utf8_lossy(&o.stdout).to_ascii_lowercase())
+                .unwrap_or_default()
+        };
+        let languages = read("AppleLanguages");
+        let first = languages.split(['"', ',', '(', ')', '\n']).map(str::trim).find(|s| !s.is_empty()).unwrap_or_default().to_string();
+        first.starts_with("tr") || read("AppleLocale").trim().ends_with("_tr")
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         std::env::var("LANG").is_ok_and(|l| l.starts_with("tr"))
     }

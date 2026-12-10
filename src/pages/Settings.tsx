@@ -33,10 +33,10 @@ export default function Settings({ state, refresh }: PageProps) {
       <Stack sx={{ gap: 3 }}>
         <Section title={t('Bağlantı', 'Connection')}>
           <SwitchRow
-            title={t('Windows proxy ayarını kullan', 'Use Windows’ proxy setting')}
+            title={t('Sistem proxy ayarını kullan', 'Use the system proxy setting')}
             description={t(
-              'Tarayıcılar ve Discord, Siteler listesindekiler için Geçit’i kullanır. Geçit kapanınca ayar eski haline döner.',
-              'Browsers and Discord use Geçit for the sites on the Sites list. The setting goes back when Geçit closes.',
+              'Tarayıcılar ve Discord, Siteler listesindekiler için Geçit’i kullanır. Geçit kapanınca ayar eski haline döner. Mac’te macOS ilk seferde parolanı sorabilir.',
+              'Browsers and Discord use Geçit for the sites on the Sites list. The setting goes back when Geçit closes. On a Mac, macOS may ask for your password the first time.',
             )}
             checked={state.system_proxy}
             onChange={(v) => set('system_proxy', v)}
@@ -53,8 +53,8 @@ export default function Settings({ state, refresh }: PageProps) {
           <SwitchRow
             title={t('HTTP indirmelerini HTTPS’e yükselt', 'Fetch HTTP downloads over HTTPS')}
             description={t(
-              'Türk Telekom şifresiz HTTP indirmelerini çok yavaşlatıyor (ölçümde 0,3 MB/s; aynı dosya HTTPS ile 62 MB/s). Açıkken Geçit, http:// ile istenen dosyayı aynı sunucudan HTTPS ile çeker; sunucu desteklemiyorsa eskisi gibi HTTP ile alır. Windows proxy ayarı açıkken tüm http:// indirmeleri buna dahil olur.',
-              'Türk Telekom slows unencrypted HTTP downloads to a crawl (0.3 MB/s measured; the same file over HTTPS: 62 MB/s). When on, Geçit fetches files asked for over http:// from the same server over HTTPS, and falls back to HTTP when the server can’t. With Windows’ proxy setting on, every http:// download is included.',
+              'Türk Telekom şifresiz HTTP indirmelerini çok yavaşlatıyor (ölçümde 0,3 MB/s; aynı dosya HTTPS ile 62 MB/s). Açıkken Geçit, http:// ile istenen dosyayı aynı sunucudan HTTPS ile çeker; sunucu desteklemiyorsa eskisi gibi HTTP ile alır. Sistem proxy ayarı açıkken tüm http:// indirmeleri buna dahil olur.',
+              'Türk Telekom slows unencrypted HTTP downloads to a crawl (0.3 MB/s measured; the same file over HTTPS: 62 MB/s). When on, Geçit fetches files asked for over http:// from the same server over HTTPS, and falls back to HTTP when the server can’t. With the system proxy setting on, every http:// download is included.',
             )}
             checked={state.https_upgrade}
             onChange={(v) => set('https_upgrade', v)}
@@ -90,13 +90,13 @@ export default function Settings({ state, refresh }: PageProps) {
 
         <Section title={t('Başlangıç', 'Startup')}>
           <SwitchRow
-            title={t('Windows açılınca başlat', 'Start with Windows')}
-            description={t('Geçit oturum açınca bildirim alanında, pencere açılmadan başlar.', 'Geçit starts in the notification area when you sign in, without opening its window.')}
+            title={t('Oturum açılınca başlat', 'Start at sign-in')}
+            description={t('Geçit oturum açınca arka planda, pencere açılmadan başlar.', 'Geçit starts in the background when you sign in, without opening its window.')}
             checked={state.autostart}
             onChange={(v) => set('autostart', v)}
           />
           <SwitchRow
-            title={t('Kapatınca bildirim alanında çalışmaya devam et', 'Keep running in the notification area when closed')}
+            title={t('Kapatınca arka planda çalışmaya devam et', 'Keep running in the background when closed')}
             description={t('Pencereyi kapatmak Geçit’i durdurmaz; simgeye tıklayınca geri gelir. Kapalıysa pencereyi kapatmak Geçit’ten çıkar.', 'Closing the window doesn’t stop Geçit; click its icon to bring it back. When off, closing the window quits Geçit.')}
             checked={state.close_to_tray}
             onChange={(v) => set('close_to_tray', v)}
@@ -138,15 +138,15 @@ export default function Settings({ state, refresh }: PageProps) {
             }
           />
           <SettingRow
-            title={t('Windows proxy ayarını geri al', 'Restore Windows’ proxy setting')}
-            description={t('Geçit’i durdurur ve Windows proxy ayarını Geçit’ten önceki haline getirir.', 'Stops Geçit and puts Windows’ proxy setting back to how it was before Geçit.')}
+            title={t('Sistem proxy ayarını geri al', 'Restore the system proxy setting')}
+            description={t('Geçit’i durdurur ve sistem proxy ayarını Geçit’ten önceki haline getirir.', 'Stops Geçit and puts the system proxy setting back to how it was before Geçit.')}
             control={
               <Button
                 variant="outlined"
                 onClick={async () => {
                   try {
                     await api.restoreProxy();
-                    notify(t('Windows proxy ayarı geri alındı; Geçit durdu', 'Windows’ proxy setting restored; Geçit stopped'));
+                    notify(t('Sistem proxy ayarı geri alındı; Geçit durdu', 'System proxy setting restored; Geçit stopped'));
                   } catch (e) {
                     notify(String(e), 'error');
                   }
@@ -159,7 +159,7 @@ export default function Settings({ state, refresh }: PageProps) {
           />
           <SettingRow
             title={t('Geçit’ten çık', 'Quit Geçit')}
-            description={t('Bağlantıları kapatır ve Windows proxy ayarını geri alır.', 'Closes connections and restores Windows’ proxy setting.')}
+            description={t('Bağlantıları kapatır ve sistem proxy ayarını geri alır.', 'Closes connections and restores the system proxy setting.')}
             last
             control={
               <Button variant="outlined" color="error" onClick={() => api.quit()} sx={{ color: 'error.main' }}>

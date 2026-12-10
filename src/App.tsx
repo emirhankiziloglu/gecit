@@ -42,7 +42,7 @@ function Sidebar({ page, go, state }: { page: Page; go: (p: Page) => void; state
   const status = state.error ? 'danger' : state.running ? 'success' : 'neutral';
   const label = state.error ? t('Başlatılamadı', "Couldn't start") : state.running ? t('Çalışıyor', 'Running') : t('Durduruldu', 'Stopped');
   return (
-    <Box component="nav" sx={{ width: 232, flexShrink: 0, display: 'flex', flexDirection: 'column', p: 2, pr: 1.5 }}>
+    <Box component="nav" sx={{ width: 232, flexShrink: 0, display: 'flex', flexDirection: 'column', p: 2, pr: 1.5, pt: state.platform === 'macos' ? 5.5 : 2 }}>
       <Stack data-tauri-drag-region direction="row" sx={{ alignItems: 'center', gap: 1.25, px: 1, py: 1, mb: 2, '& *': { pointerEvents: 'none' } }}>
         <Logo size={34} />
         <Box>
@@ -137,7 +137,7 @@ export default function App() {
         <Box sx={{ display: 'flex', height: '100vh', bgcolor: 'background.frame' }}>
           <Sidebar page={page} go={setPage} state={state} />
           <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-          <TitleBar />
+          <TitleBar platform={state.platform} />
           <Box
             component="main"
             sx={(theme) => ({

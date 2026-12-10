@@ -31,6 +31,8 @@ struct ProbeState {
 #[derive(Serialize)]
 pub struct State {
     version: &'static str,
+    /// "windows", "macos" or "linux": the window's controls differ.
+    platform: &'static str,
     running: bool,
     port: u16,
     error: Option<String>,
@@ -128,6 +130,7 @@ impl Core {
         let s = &self.stats;
         State {
             version: env!("CARGO_PKG_VERSION"),
+            platform: if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "macos" } else { "linux" },
             running: engine_port.is_some(),
             port: engine_port.unwrap_or(cfg.port),
             error: self.error.lock().unwrap().clone(),
@@ -405,6 +408,14 @@ fn running_exes() -> Vec<String> {
         })
         .unwrap_or_default()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("/bin/ps")
+            .args(["-axco", "comm="])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).lines().map(|l| l.trim().to_string()).collect())
+            .unwrap_or_default()
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     Vec::new()
 }

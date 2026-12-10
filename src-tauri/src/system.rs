@@ -1,9 +1,11 @@
-//! Windows integration, all per user (no administrator rights):
+//! The operating system's side, all per user:
 //!
-//! - the proxy setting: Windows' "use setup script" pointed at Geçit's PAC
-//!   file, so browsers and Discord send only the listed sites through Geçit;
+//! - the proxy setting: the system's "automatic proxy configuration" pointed
+//!   at Geçit's PAC file, so browsers and Discord send only the listed sites
+//!   through Geçit (Windows: WinINet; macOS: networksetup);
 //! - starting Discord with Geçit as its proxy;
-//! - starting Geçit with Windows (the Run key).
+//! - Cloudflare WARP, through its own warp-cli;
+//! - starting Geçit at sign-in (Windows: the Run key; macOS: a LaunchAgent).
 
 #[cfg(windows)]
 mod imp {
@@ -262,7 +264,230 @@ mod imp {
 #[cfg(windows)]
 pub use imp::*;
 
-#[cfg(not(windows))]
+/// macOS: the same jobs with macOS's tools. The proxy setting is each network
+/// service's "Automatic Proxy Configuration" (`networksetup`); changing it may
+/// need an administrator's password, which macOS asks for itself.
+#[cfg(target_os = "macos")]
+mod imp {
+    use std::io;
+    use std::path::PathBuf;
+    use std::process::Command;
+
+    /// The proxy setting before Geçit: whether automatic proxy configuration
+    /// was on (`flags` 1) and its address.
+    #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    pub struct ProxySetting {
+        pub flags: u32,
+        pub script: Option<String>,
+    }
+
+    fn output(cmd: &mut Command) -> io::Result<String> {
+        let out = cmd.output()?;
+        let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        if out.status.success() {
+            Ok(text)
+        } else {
+            Err(io::Error::other(text.trim().to_string()))
+        }
+    }
+
+    /// The enabled network services (Wi-Fi, Ethernet…).
+    fn services() -> Vec<String> {
+        output(Command::new("/usr/sbin/networksetup").arg("-listallnetworkservices"))
+            .map(|t| t.lines().skip(1).filter(|l| !l.trim().is_empty() && !l.starts_with('*')).map(|l| l.trim().to_string()).collect())
+            .unwrap_or_default()
+    }
+
+    /// The first service's automatic proxy configuration.
+    fn proxy_setting() -> io::Result<ProxySetting> {
+        let Some(service) = services().into_iter().next() else { return Ok(ProxySetting::default()) };
+        let text = output(Command::new("/usr/sbin/networksetup").args(["-getautoproxyurl", &service]))?;
+        let field = |name: &str| text.lines().find_map(|l| l.trim().strip_prefix(name).map(|v| v.trim().to_string()));
+        let url = field("URL:").filter(|u| !u.is_empty() && u != "(null)");
+        let on = field("Enabled:").is_some_and(|v| v.eq_ignore_ascii_case("yes"));
+        Ok(ProxySetting { flags: on as u32, script: url })
+    }
+
+    fn quote(s: &str) -> String {
+        format!("'{}'", s.replace('\'', r"'\''"))
+    }
+
+    /// Run `networksetup` lines; when macOS wants an administrator, through
+    /// its own password prompt.
+    fn networksetup(lines: &[String]) -> io::Result<()> {
+        if lines.is_empty() {
+            return Ok(());
+        }
+        let script = lines.join(" && ");
+        match output(Command::new("/bin/sh").args(["-c", &script])) {
+            Ok(_) => Ok(()),
+            Err(_) => {
+                let apple = format!("do shell script \"{}\" with administrator privileges", script.replace('\\', "\\\\").replace('"', "\\\""));
+                output(Command::new("/usr/bin/osascript").args(["-e", &apple])).map(|_| ())
+            }
+        }
+    }
+
+    pub fn is_ours(script: &str) -> bool {
+        script.starts_with("http://127.0.0.1:") && script.contains("/gecit.pac")
+    }
+
+    pub fn use_script(script: &str) -> io::Result<Option<ProxySetting>> {
+        let before = proxy_setting()?;
+        let ours = before.flags == 1 && before.script.as_deref().is_some_and(is_ours);
+        if !ours || before.script.as_deref() != Some(script) {
+            let lines: Vec<String> = services()
+                .iter()
+                .flat_map(|s| {
+                    [
+                        format!("/usr/sbin/networksetup -setautoproxyurl {} {}", quote(s), quote(script)),
+                        format!("/usr/sbin/networksetup -setautoproxystate {} on", quote(s)),
+                    ]
+                })
+                .collect();
+            networksetup(&lines)?;
+        }
+        Ok((!ours).then_some(before))
+    }
+
+    pub fn stop_using_script(previous: Option<&ProxySetting>) -> io::Result<()> {
+        let now = proxy_setting()?;
+        if !now.script.as_deref().is_some_and(is_ours) {
+            return Ok(());
+        }
+        let lines: Vec<String> = services()
+            .iter()
+            .flat_map(|s| match previous {
+                Some(p) if p.flags == 1 && p.script.as_deref().is_some_and(|u| !is_ours(u)) => vec![
+                    format!("/usr/sbin/networksetup -setautoproxyurl {} {}", quote(s), quote(p.script.as_deref().unwrap_or_default())),
+                    format!("/usr/sbin/networksetup -setautoproxystate {} on", quote(s)),
+                ],
+                _ => vec![format!("/usr/sbin/networksetup -setautoproxystate {} off", quote(s))],
+            })
+            .collect();
+        networksetup(&lines)
+    }
+
+    // ---- Discord ----
+
+    #[derive(Clone, Debug)]
+    pub struct Discord {
+        pub name: &'static str,
+        /// The app bundle (`/Applications/Discord.app`).
+        pub dir: PathBuf,
+        /// Its process name.
+        pub exe: &'static str,
+    }
+
+    pub fn discord_installs() -> Vec<Discord> {
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        [("Discord", "Discord.app", "Discord"), ("Discord PTB", "Discord PTB.app", "Discord PTB"), ("Discord Canary", "Discord Canary.app", "Discord Canary")]
+            .into_iter()
+            .filter_map(|(name, bundle, exe)| {
+                [Some(PathBuf::from("/Applications")), home.as_ref().map(|h| h.join("Applications"))]
+                    .into_iter()
+                    .flatten()
+                    .map(|dir| dir.join(bundle))
+                    .find(|p| p.is_dir())
+                    .map(|dir| Discord { name, dir, exe })
+            })
+            .collect()
+    }
+
+    pub fn drover_installed(_: &Discord) -> bool {
+        false
+    }
+
+    /// Quit Discord and open it again with Geçit as its proxy.
+    pub fn restart_discord(d: &Discord, port: u16) -> io::Result<()> {
+        let _ = Command::new("/usr/bin/pkill").args(["-x", d.exe]).output();
+        std::thread::sleep(std::time::Duration::from_millis(1200));
+        Command::new("/usr/bin/open")
+            .arg("-a")
+            .arg(&d.dir)
+            .args(["--args", &format!("--proxy-server=http://127.0.0.1:{port}")])
+            .spawn()?;
+        Ok(())
+    }
+
+    // ---- Cloudflare WARP ----
+
+    #[derive(Clone, Debug, Default, serde::Serialize)]
+    pub struct Warp {
+        pub installed: bool,
+        pub connected: bool,
+        pub state: String,
+        pub reason: Option<String>,
+    }
+
+    fn warp_cli() -> Option<PathBuf> {
+        ["/usr/local/bin/warp-cli", "/opt/homebrew/bin/warp-cli", "/Applications/Cloudflare WARP.app/Contents/Resources/warp-cli"]
+            .into_iter()
+            .map(PathBuf::from)
+            .find(|p| p.is_file())
+    }
+
+    pub fn warp_status() -> Warp {
+        let Some(cli) = warp_cli() else { return Warp::default() };
+        match output(Command::new(cli).arg("status")) {
+            Ok(text) => {
+                let field = |name: &str| text.lines().find_map(|l| l.trim().strip_prefix(name).map(|v| v.trim().to_string()));
+                let state = field("Status update:").unwrap_or_else(|| text.trim().to_string());
+                Warp { installed: true, connected: state.eq_ignore_ascii_case("connected"), reason: field("Reason:"), state }
+            }
+            Err(e) => Warp { installed: true, connected: false, state: e.to_string(), reason: None },
+        }
+    }
+
+    pub fn set_warp(on: bool) -> io::Result<()> {
+        let cli = warp_cli().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Cloudflare WARP isn't installed"))?;
+        output(Command::new(cli).arg(if on { "connect" } else { "disconnect" })).map(|_| ())
+    }
+
+    pub fn tint_title_bar(_: *mut core::ffi::c_void, _: bool) {}
+
+    // ---- Start at login (a LaunchAgent) ----
+
+    fn agent() -> Option<PathBuf> {
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/LaunchAgents/dev.gecit.app.plist"))
+    }
+
+    pub fn autostart() -> bool {
+        agent().is_some_and(|p| p.is_file())
+    }
+
+    pub fn set_autostart(on: bool) -> io::Result<()> {
+        let path = agent().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home folder"))?;
+        if on {
+            let exe = std::env::current_exe()?;
+            let escape = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+            let plist = format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+                 <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+                 <plist version=\"1.0\"><dict>\n\
+                 <key>Label</key><string>dev.gecit.app</string>\n\
+                 <key>ProgramArguments</key><array><string>{}</string><string>--minimized</string></array>\n\
+                 <key>RunAtLoad</key><true/>\n\
+                 </dict></plist>\n",
+                escape(&exe.display().to_string())
+            );
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            std::fs::write(&path, plist)
+        } else {
+            match std::fs::remove_file(&path) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub use imp::*;
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     use std::io;
     #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -277,7 +502,7 @@ mod imp {
         pub exe: &'static str,
     }
     fn unsupported() -> io::Error {
-        io::Error::new(io::ErrorKind::Unsupported, "Windows only")
+        io::Error::new(io::ErrorKind::Unsupported, "not supported on this system")
     }
     pub fn use_script(_: &str) -> io::Result<Option<ProxySetting>> {
         Err(unsupported())
@@ -316,5 +541,5 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub use imp::*;

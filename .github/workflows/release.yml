@@ -44,3 +44,32 @@ jobs:
         run: |
           gh release create "${{ github.ref_name }}" (Get-ChildItem dist-release | ForEach-Object FullName) `
             --title "Geçit ${{ github.ref_name }}" --generate-notes
+
+  macos:
+    # After the Windows job has made the release: adds the Mac app to it.
+    needs: release
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      # One app for Apple Silicon and Intel Macs.
+      - run: npx tauri build --target universal-apple-darwin
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          mkdir -p dist-mac
+          cp "src-tauri/target/universal-apple-darwin/release/bundle/dmg/Gecit_${v}_universal.dmg" "dist-mac/Gecit-${v}-macOS.dmg"
+          (cd dist-mac && shasum -a 256 "Gecit-${v}-macOS.dmg" > "Gecit-${v}-macOS.dmg.sha256")
+          gh release upload "$GITHUB_REF_NAME" dist-mac/*

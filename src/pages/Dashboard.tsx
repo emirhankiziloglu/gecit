@@ -132,7 +132,7 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
                 </Tooltip>
               </Stack>
             </KeyValue>
-            <KeyValue label={t('Windows proxy ayarı', 'Windows proxy setting')}>
+            <KeyValue label={t('Sistem proxy ayarı', 'System proxy setting')}>
               {state.proxy_on ? (
                 <StatusBadge status="success">{t('Listedeki siteler için açık', 'On for listed sites')}</StatusBadge>
               ) : (

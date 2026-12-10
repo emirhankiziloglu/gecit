@@ -72,6 +72,9 @@ impl Default for Config {
 }
 
 pub fn dir() -> Option<PathBuf> {
+    if cfg!(target_os = "macos") {
+        return std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support/Gecit"));
+    }
     std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("Gecit")).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config").join("gecit")))
 }
 

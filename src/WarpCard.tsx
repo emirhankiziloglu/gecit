@@ -69,8 +69,8 @@ export default function WarpCard() {
                     'Cloudflare’s free WARP app sends all of your PC’s traffic through an encrypted tunnel. Install it and Geçit turns it on and off from here.',
                   )
                 : t(
-                    'Tüm trafiği Cloudflare üzerinden şifreli geçirir. Windows proxy ayarına uymayan programlar (oyun başlatıcıları gibi), sesli sohbet ve servis sağlayıcının yavaşlattığı indirmeler için.',
-                    'Sends all traffic through Cloudflare, encrypted. For programs that ignore Windows’ proxy setting (like game launchers), voice chat, and downloads your ISP slows down.',
+                    'Tüm trafiği Cloudflare üzerinden şifreli geçirir. Sistem proxy ayarına uymayan programlar (oyun başlatıcıları gibi), sesli sohbet ve servis sağlayıcının yavaşlattığı indirmeler için.',
+                    'Sends all traffic through Cloudflare, encrypted. For programs that ignore the system proxy setting (like game launchers), voice chat, and downloads your ISP slows down.',
                   )}
             </Typography>
           </Box>

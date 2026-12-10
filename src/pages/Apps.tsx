@@ -153,8 +153,8 @@ export default function Apps({ state, go }: PageProps) {
         <Section
           title={t('Tarayıcılar', 'Browsers')}
           description={t(
-            'Chrome, Edge, Firefox, Opera, Brave ve Vivaldi Windows proxy ayarını izler. Ayar açıkken listedeki siteler kendiliğinden Geçit’ten geçer.',
-            'Chrome, Edge, Firefox, Opera, Brave and Vivaldi follow Windows’ proxy setting. While it’s on, the listed sites go through Geçit by themselves.',
+            'Chrome, Edge, Firefox, Opera, Brave ve Vivaldi sistem proxy ayarını izler. Ayar açıkken listedeki siteler kendiliğinden Geçit’ten geçer.',
+            'Chrome, Edge, Firefox, Opera, Brave and Vivaldi follow the system proxy setting. While it’s on, the listed sites go through Geçit by themselves.',
           )}
         >
           <Stack direction="row" sx={{ alignItems: 'center', gap: 2 }}>
@@ -163,9 +163,9 @@ export default function Apps({ state, go }: PageProps) {
             </IconBox>
             <Box sx={{ flex: 1 }}>
               {state.proxy_on ? (
-                <StatusBadge status="success">{t('Windows proxy ayarı açık', 'Windows proxy setting on')}</StatusBadge>
+                <StatusBadge status="success">{t('Sistem proxy ayarı açık', 'System proxy setting on')}</StatusBadge>
               ) : (
-                <StatusBadge status="pending">{t('Windows proxy ayarı kapalı', 'Windows proxy setting off')}</StatusBadge>
+                <StatusBadge status="pending">{t('Sistem proxy ayarı kapalı', 'System proxy setting off')}</StatusBadge>
               )}
             </Box>
             {!state.proxy_on && (

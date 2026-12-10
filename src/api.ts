@@ -22,6 +22,7 @@ export interface ProbeResult {
 
 export interface GecitState {
   version: string;
+  platform: 'windows' | 'macos' | 'linux';
   running: boolean;
   port: number;
   error: string | null;
@@ -115,7 +116,8 @@ export function useGecit(ms = 1000) {
 
 const now = Date.now();
 const mockState: GecitState = {
-  version: '0.4.1',
+  version: '0.5.0',
+  platform: 'windows',
   running: true,
   port: 10801,
   error: null,

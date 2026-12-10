@@ -179,7 +179,7 @@ export default function Sites({ state, refresh }: PageProps) {
         </Card>
 
         <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-          {t('Windows proxy ayarı bu adresi kullanıyor', 'Windows’ proxy setting uses this address')}:{' '}
+          {t('Sistem proxy ayarı bu adresi kullanıyor', 'The system proxy setting uses this address')}:{' '}
           <Box component="span" className="selectable" sx={{ fontFamily: 'ui-monospace, Consolas, monospace' }}>
             {state.pac_url}
           </Box>

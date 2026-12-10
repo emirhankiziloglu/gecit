@@ -57,7 +57,7 @@ function CaptionButton({ glyph, label, onClick, close, inactive }: { glyph: stri
 
 /** The strip above the workspace: dragging moves the window, a double click
  * maximizes, and Windows 11's three buttons sit on the right. */
-export default function TitleBar() {
+export default function TitleBar({ platform }: { platform: string }) {
   const t = useT();
   const [win, setWin] = useState<Win | null>(null);
   const [maximized, setMaximized] = useState(false);
@@ -84,7 +84,7 @@ export default function TitleBar() {
 
   return (
     <Box data-tauri-drag-region sx={{ height: 40, flexShrink: 0, display: 'flex', justifyContent: 'flex-end', alignItems: 'flex-start' }}>
-      {inTauri && (
+      {inTauri && platform !== 'macos' && (
         <Box sx={{ display: 'flex' }}>
           <CaptionButton glyph={GLYPH.minimize} label={t('Simge durumuna küçült', 'Minimize')} inactive={inactive} onClick={() => void win?.minimize()} />
           <CaptionButton

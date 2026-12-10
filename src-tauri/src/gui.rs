@@ -96,7 +96,10 @@ fn restore_proxy(core: CoreState) -> Result<(), String> {
 #[tauri::command]
 fn open_logs() {
     if let Some(d) = crate::config::dir() {
+        #[cfg(windows)]
         let _ = std::process::Command::new("explorer").arg(d).spawn();
+        #[cfg(target_os = "macos")]
+        let _ = std::process::Command::new("/usr/bin/open").arg(d).spawn();
     }
 }
 
@@ -110,6 +113,8 @@ fn open_url(url: String) -> Result<(), String> {
         use std::os::windows::process::CommandExt;
         std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", &url]).creation_flags(0x0800_0000).spawn().map_err(|e| e.to_string())?;
     }
+    #[cfg(target_os = "macos")]
+    std::process::Command::new("/usr/bin/open").arg(&url).spawn().map_err(|e| e.to_string())?;
     Ok(())
 }
 
