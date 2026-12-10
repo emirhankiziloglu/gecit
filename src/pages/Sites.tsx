@@ -53,10 +53,10 @@ export default function Sites({ state, refresh }: PageProps) {
     setInput('');
     setInvalid(false);
     if (domains.includes(d)) {
-      notify(t(`${d} zaten listede`, `${d} is already listed`));
+      notify(t('{site} zaten listede', '{site} is already on the list', { site: d }));
       return;
     }
-    await save([...domains, d], t(`${d} eklendi`, `${d} added`));
+    await save([...domains, d], t('{site} eklendi', '{site} added', { site: d }));
   };
 
   const groupOf = (d: string) => GROUPS.find((g) => g.domains.includes(d));
@@ -67,7 +67,7 @@ export default function Sites({ state, refresh }: PageProps) {
         title={t('Siteler', 'Sites')}
         subtitle={t(
           'Yalnızca bu siteler (alt alan adlarıyla birlikte) Geçit’ten geçer. Geri kalan her şey her zamanki gibi doğrudan gider.',
-          'Only these sites (with their subdomains) go through Geçit. Everything else goes directly, as always.',
+          'Only these sites and their subdomains go through Geçit. Everything else connects directly, as usual.',
         )}
         actions={
           <Button variant="outlined" onClick={() => save(state.default_domains, t('Varsayılan liste geri yüklendi', 'Default list restored'))}>
@@ -77,13 +77,13 @@ export default function Sites({ state, refresh }: PageProps) {
       />
 
       <Stack sx={{ gap: 3 }}>
-        <Section title={t('Hazır listeler', 'Presets')} description={t('Türkiye’de engelli olan ve Geçit’in aşabildiği servisler.', 'Services blocked in Turkey that Geçit gets past.')}>
+        <Section title={t('Hazır listeler', 'Presets')} description={t('Türkiye’de engellenen ve Geçit’in aşabildiği servisler.', 'Services blocked in Turkey that Geçit can get past.')}>
           {GROUPS.map((g, i) => {
             const listed = g.domains.filter((d) => domains.includes(d)).length;
             const on = listed === g.domains.length;
             const count =
               listed > 0 && !on
-                ? t(`${listed}/${g.domains.length} alan adı listede — açınca hepsi eklenir`, `${listed} of ${g.domains.length} domains listed — turning it on adds the rest`)
+                ? t('{listed}/{total} alan adı listede, açarsan kalanlar da eklenir', '{listed} of {total} domains listed, turning this on adds the rest', { listed, total: g.domains.length })
                 : `${g.domains.length} ${t('alan adı', g.domains.length === 1 ? 'domain' : 'domains')}`;
             return (
               <SwitchRow
@@ -95,7 +95,7 @@ export default function Sites({ state, refresh }: PageProps) {
                 onChange={(v) =>
                   save(
                     v ? [...domains, ...g.domains.filter((d) => !domains.includes(d))] : domains.filter((d) => !g.domains.includes(d)),
-                    v ? t(`${g.name} eklendi`, `${g.name} added`) : t(`${g.name} kaldırıldı`, `${g.name} removed`),
+                    v ? t('{site} eklendi', '{site} added', { site: g.name }) : t('{site} kaldırıldı', '{site} removed', { site: g.name }),
                   )
                 }
               />
@@ -161,12 +161,12 @@ export default function Sites({ state, refresh }: PageProps) {
                     <Typography variant="body2" sx={{ color: 'text.secondary', display: { xs: 'none', sm: 'block' } }}>
                       *.{d}
                     </Typography>
-                    {g ? <StatusBadge status="neutral">{g.name}</StatusBadge> : <StatusBadge status="info">{t('Senin eklediğin', 'Yours')}</StatusBadge>}
+                    {g ? <StatusBadge status="neutral">{g.name}</StatusBadge> : <StatusBadge status="info">{t('Senin eklediğin', 'Added by you')}</StatusBadge>}
                     <Tooltip title={t('Kaldır', 'Remove')}>
                       <IconButton
                         size="small"
-                        aria-label={t(`${d} sitesini kaldır`, `Remove ${d}`)}
-                        onClick={() => save(domains.filter((x) => x !== d), t(`${d} kaldırıldı`, `${d} removed`))}
+                        aria-label={t('{site} sitesini kaldır', 'Remove {site}', { site: d })}
+                        onClick={() => save(domains.filter((x) => x !== d), t('{site} kaldırıldı', '{site} removed', { site: d }))}
                       >
                         <CloseRounded sx={{ fontSize: 18 }} />
                       </IconButton>

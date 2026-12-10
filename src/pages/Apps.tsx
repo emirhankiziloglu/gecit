@@ -75,7 +75,7 @@ export default function Apps({ state, go }: PageProps) {
     setBusy(d.name);
     try {
       await api.restartDiscord(d.name);
-      notify(t(`${d.name} Geçit ile başlatılıyor`, `${d.name} is starting with Geçit`));
+      notify(t('{name} Geçit ile açılıyor', '{name} is starting through Geçit', { name: d.name }));
     } catch (e) {
       notify(String(e), 'error');
     }
@@ -87,14 +87,14 @@ export default function Apps({ state, go }: PageProps) {
     <>
       <PageHeader
         title={t('Uygulamalar', 'Apps')}
-        subtitle={t('Geçit’i hangi uygulamaların kullandığı ve nasıl bağlanacakları.', 'Which apps use Geçit, and how to connect others.')}
+        subtitle={t('Geçit’i kullanan uygulamalar ve başka bir uygulamayı nasıl bağlayacağın.', 'Which apps use Geçit, and how to connect other apps.')}
       />
 
       <Stack sx={{ gap: 3 }}>
         <Section
           title="Discord"
           description={t(
-            'Discord uygulaması Geçit’i kullanacak şekilde yeniden başlatılır. Hiçbir Discord dosyasına dokunulmaz.',
+            'Geçit, Discord’u kendi üzerinden çalışacak şekilde yeniden başlatır. Discord’un dosyalarına dokunmaz.',
             'Discord’s app is restarted to use Geçit. No Discord file is touched.',
           )}
         >
@@ -154,7 +154,7 @@ export default function Apps({ state, go }: PageProps) {
           title={t('Tarayıcılar', 'Browsers')}
           description={t(
             'Chrome, Edge, Firefox, Opera, Brave ve Vivaldi sistem proxy ayarını izler. Ayar açıkken listedeki siteler kendiliğinden Geçit’ten geçer.',
-            'Chrome, Edge, Firefox, Opera, Brave and Vivaldi follow the system proxy setting. While it’s on, the listed sites go through Geçit by themselves.',
+            'Chrome, Edge, Firefox, Opera, Brave and Vivaldi follow the system proxy setting. While it’s on, the sites on your list go through Geçit automatically.',
           )}
         >
           <Stack direction="row" sx={{ alignItems: 'center', gap: 2 }}>
@@ -178,7 +178,7 @@ export default function Apps({ state, go }: PageProps) {
 
         <Section
           title={t('Diğer uygulamalar', 'Other apps')}
-          description={t('Proxy ayarı olan her uygulamada Geçit’i kullanabilirsin. Geçit yalnızca bu bilgisayardan bağlantı kabul eder.', 'Any app with a proxy setting can use Geçit. Geçit only accepts connections from this PC.')}
+          description={t('Proxy ayarı olan her uygulama Geçit’i kullanabilir. Geçit yalnızca bu bilgisayardan gelen bağlantıları kabul eder.', 'Any app with a proxy setting can use Geçit. Geçit only accepts connections from this computer.')}
         >
           <CopyRow label="SOCKS5" value={`127.0.0.1:${state.port}`} />
           <CopyRow label="HTTP / HTTPS" value={`127.0.0.1:${state.port}`} />
@@ -187,12 +187,12 @@ export default function Apps({ state, go }: PageProps) {
       </Stack>
 
       <Dialog open={!!confirm} onClose={() => setConfirm(null)} maxWidth="xs" fullWidth>
-        <DialogTitle sx={{ fontWeight: 700 }}>{t(`${confirm?.name ?? ''} kapatılsın mı?`, `Close ${confirm?.name ?? ''}?`)}</DialogTitle>
+        <DialogTitle sx={{ fontWeight: 700 }}>{t('{name} kapatılsın mı?', 'Close {name}?', { name: confirm?.name ?? '' })}</DialogTitle>
         <DialogContent>
           <DialogContentText>
             {t(
-              'Discord kapatılıp Geçit ile yeniden açılacak. Sesli bir görüşmedeysen bağlantın kısa bir süre kopar.',
-              'Discord will be closed and opened again with Geçit. If you’re in a voice call, you’ll drop for a moment.',
+              'Discord kapanıp Geçit ile yeniden açılacak. Sesli sohbetteysen bağlantın kısa bir süre kopar.',
+              'Discord will close and reopen through Geçit. If you’re in a voice call, you’ll drop out briefly.',
             )}
           </DialogContentText>
         </DialogContent>

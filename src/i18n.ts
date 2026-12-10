@@ -1,42 +1,72 @@
 import { createContext, useContext } from 'react';
 import type { Strategy } from './api';
+import es from './locales/es';
+import ru from './locales/ru';
 
-export type Lang = 'tr' | 'en';
+// Turkish and English are written next to each other where they're used:
+// t('Türkçe', 'English'). Russian and Spanish come from src/locales, keyed
+// by the English text; a missing entry shows the English.
+
+export type Lang = 'tr' | 'en' | 'ru' | 'es';
+
+export const LANGUAGES: { code: Lang; name: string }[] = [
+  { code: 'tr', name: 'Türkçe' },
+  { code: 'en', name: 'English' },
+  { code: 'ru', name: 'Русский' },
+  { code: 'es', name: 'Español' },
+];
+
+const DICTIONARIES: Record<'ru' | 'es', Record<string, string>> = { ru, es };
+
 export const LangContext = createContext<Lang>('tr');
 
-/** `t('Türkçe', 'English')`: the text in the interface's language. */
+type Vars = Record<string, string | number>;
+
+/** The text in `lang`, with `{name}` placeholders filled from `vars`. */
+export function translate(lang: Lang, tr: string, en: string, vars?: Vars): string {
+  const text = lang === 'tr' ? tr : lang === 'en' ? en : (DICTIONARIES[lang][en] ?? en);
+  return vars ? text.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m)) : text;
+}
+
+/** `t('Türkçe', 'English', { name: … })`: the text in the interface's language. */
 export function useT() {
   const lang = useContext(LangContext);
-  return (tr: string, en: string) => (lang === 'tr' ? tr : en);
+  return (tr: string, en: string, vars?: Vars) => translate(lang, tr, en, vars);
 }
 
 export function useLang() {
   return useContext(LangContext);
 }
 
+const STRATEGIES: Record<Strategy, { tr: [string, string]; en: [string, string] }> = {
+  'tlsrec-sni': {
+    tr: ['TLS kaydını böl', 'ClientHello, sunucu adının ilk harfinden sonra iki TLS kaydına bölünür ve her kayıt ayrı bir paketle gider.'],
+    en: ['Split the TLS record', 'The ClientHello is split into two TLS records right after the first letter of the server name, and each record goes in its own packet.'],
+  },
+  'tlsrec-sni-one-segment': {
+    tr: ['TLS kaydını böl, tek paket', 'Aynı iki TLS kaydı tek pakette gider.'],
+    en: ['Split the TLS record, one packet', 'The same two TLS records, sent in a single packet.'],
+  },
+  'tlsrec-multi': {
+    tr: ['TLS kaydını dörde böl', 'Sunucu adı ortadan da bölünür. Daha sıkı filtreler için.'],
+    en: ['Split the TLS record in four', 'The server name is also split in the middle, for stricter filters.'],
+  },
+  'tcp-sni': {
+    tr: ['TCP paketini böl', 'Tek bir TLS kaydı, sunucu adının olduğu yerden iki TCP paketine bölünür.'],
+    en: ['Split the TCP packet', 'A single TLS record, split into two TCP packets at the server name.'],
+  },
+  none: {
+    tr: ['Doğrudan', 'Hiçbir değişiklik yapılmaz.'],
+    en: ['Direct', 'Nothing is changed.'],
+  },
+};
+
 export function strategyText(s: Strategy, lang: Lang): { name: string; desc: string } {
-  const tr = lang === 'tr';
-  switch (s) {
-    case 'tlsrec-sni':
-      return tr
-        ? { name: 'TLS kaydını böl', desc: 'ClientHello, sunucu adının ilk harfinden sonra iki TLS kaydına bölünür; her kayıt ayrı paketle gider.' }
-        : { name: 'Split the TLS record', desc: 'The ClientHello is cut into two TLS records after the server name’s first letter, each sent in its own packet.' };
-    case 'tlsrec-sni-one-segment':
-      return tr
-        ? { name: 'TLS kaydını böl, tek paket', desc: 'Aynı iki TLS kaydı tek pakette gönderilir.' }
-        : { name: 'Split the TLS record, one packet', desc: 'The same two TLS records, sent in one packet.' };
-    case 'tlsrec-multi':
-      return tr
-        ? { name: 'TLS kaydını dörde böl', desc: 'Sunucu adı ortadan da bölünür; daha sıkı filtreler için.' }
-        : { name: 'Split the TLS record in four', desc: 'The server name is cut in the middle too, for stricter filters.' };
-    case 'tcp-sni':
-      return tr
-        ? { name: 'TCP paketini böl', desc: 'Tek TLS kaydı, sunucu adında iki TCP paketine bölünür.' }
-        : { name: 'Split the TCP packet', desc: 'One TLS record, sent as two TCP packets cut at the server name.' };
-    case 'none':
-      return tr ? { name: 'Doğrudan', desc: 'Hiçbir değişiklik yapılmaz.' } : { name: 'Direct', desc: 'Nothing is changed.' };
-  }
+  const { tr, en } = STRATEGIES[s];
+  return { name: translate(lang, tr[0], en[0]), desc: translate(lang, tr[1], en[1]) };
 }
+
+const LOCALES: Record<Lang, string> = { tr: 'tr-TR', en: 'en-US', ru: 'ru-RU', es: 'es-ES' };
 
 export function formatBytes(n: number): string {
   if (n >= 1 << 30) return `${(n / (1 << 30)).toFixed(1)} GB`;
@@ -47,15 +77,18 @@ export function formatBytes(n: number): string {
 
 export function formatAgo(ms: number, lang: Lang, now = Date.now()): string {
   const s = Math.max(0, Math.round((now - ms) / 1000));
-  const tr = lang === 'tr';
-  if (s < 10) return tr ? 'şimdi' : 'just now';
-  if (s < 60) return tr ? `${s} sn önce` : `${s}s ago`;
-  const m = Math.round(s / 60);
-  if (m < 60) return tr ? `${m} dk önce` : `${m} min ago`;
-  const h = Math.round(m / 60);
-  return tr ? `${h} sa önce` : `${h} h ago`;
+  if (s < 10) return translate(lang, 'şimdi', 'just now');
+  try {
+    const rtf = new Intl.RelativeTimeFormat(LOCALES[lang], { numeric: 'always', style: 'short' });
+    if (s < 60) return rtf.format(-s, 'second');
+    const m = Math.round(s / 60);
+    if (m < 60) return rtf.format(-m, 'minute');
+    return rtf.format(-Math.round(m / 60), 'hour');
+  } catch {
+    return `${s}s`;
+  }
 }
 
 export function formatNumber(n: number, lang: Lang): string {
-  return n.toLocaleString(lang === 'tr' ? 'tr-TR' : 'en-US');
+  return n.toLocaleString(LOCALES[lang]);
 }

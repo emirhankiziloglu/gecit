@@ -41,8 +41,8 @@ export default function Method({ state, refresh }: PageProps) {
       <PageHeader
         title={t('Yöntem', 'Method')}
         subtitle={t(
-          'Servis sağlayıcının filtresini aşmanın dört yolu. Geçit hepsini Discord’un üç servisine aynı anda dener; test bir saniye sürer.',
-          'Four ways past your ISP’s filter. Geçit tries them all against three of Discord’s services at once; the test takes a second.',
+          'Servis sağlayıcının filtresini aşmanın dört yolu. Geçit dördünü de Discord’un üç servisinde aynı anda dener, test yaklaşık bir saniye sürer.',
+          'Four ways around your ISP’s filter. Geçit tries all four on three Discord services at once, which takes about a second.',
         )}
         actions={
           <Button variant="contained" onClick={test} disabled={probe.running} startIcon={probe.running ? <CircularProgress size={16} color="inherit" /> : undefined}>
@@ -55,7 +55,7 @@ export default function Method({ state, refresh }: PageProps) {
         <Section>
           <SwitchRow
             title={t('En iyi yöntemi otomatik seç', 'Pick the best method automatically')}
-            description={t('Geçit her açıldığında test eder ve çalışan ilk yöntemi kullanır. Elle seçim yaparsan kapanır.', 'Geçit tests at every start and uses the first method that works. Picking one by hand turns this off.')}
+            description={t('Geçit her açılışta yöntemleri dener ve çalışan ilkini kullanır. Elle bir yöntem seçersen bu kapanır.', 'Geçit tests the methods every time it starts and uses the first one that works. Choosing one yourself turns this off.')}
             checked={state.auto_strategy}
             onChange={setAuto}
             last
@@ -65,10 +65,10 @@ export default function Method({ state, refresh }: PageProps) {
         {probe.at && (
           <Alert severity={blockedHere === false ? 'info' : probe.best ? 'success' : 'error'}>
             {blockedHere === false
-              ? t('Bu bağlantıda Discord engelli değil; Geçit’e gerek olmayabilir.', 'Discord isn’t blocked on this connection; you may not need Geçit.')
+              ? t('Bu bağlantıda Discord engelli değil, Geçit’e ihtiyacın olmayabilir.', 'Discord isn’t blocked on this connection, so you may not need Geçit.')
               : probe.best
-                ? t(`Discord bu bağlantıda engelli ve “${strategyText(probe.best, lang).name}” engeli aşıyor.`, `Discord is blocked here and “${strategyText(probe.best, lang).name}” gets past it.`)
-                : t('Discord engelli ve hiçbir yöntem aşamadı. Servis sağlayıcın Discord’un IP adreslerini de engelliyor olabilir; bunu bir VPN aşar.', 'Discord is blocked and no method got through. Your ISP may block Discord’s IP addresses too; a VPN gets past that.')}{' '}
+                ? t('Discord bu bağlantıda engelli, “{method}” yöntemi engeli aşıyor.', 'Discord is blocked on this connection, and “{method}” gets past the block.', { method: strategyText(probe.best, lang).name })
+                : t('Discord engelli ve hiçbir yöntem işe yaramadı. Servis sağlayıcın Discord’un IP adreslerini de engelliyor olabilir. Bunu ancak bir VPN aşar.', 'Discord is blocked and no method worked. Your ISP may be blocking Discord’s IP addresses too, and only a VPN gets past that.')}{' '}
             <Typography component="span" variant="body2" sx={{ color: 'inherit', opacity: 0.8 }}>
               ({formatAgo(probe.at, lang)})
             </Typography>
@@ -142,8 +142,8 @@ export default function Method({ state, refresh }: PageProps) {
         <Section title={t('Nasıl çalışır?', 'How does it work?')}>
           <Typography sx={{ color: 'text.secondary', maxWidth: 720 }}>
             {t(
-              'Servis sağlayıcının DPI cihazı, TLS bağlantısının ilk mesajındaki sunucu adını (SNI) okuyup Discord’u görünce bağlantıyı keser. Geçit bu mesajı adın ortasından ikiye böler; cihaz adı bütün olarak göremez, Discord ise mesajın tamamını okur. Şifrelemeye dokunulmaz ve Geçit trafiğini okuyamaz.',
-              'Your ISP’s DPI box reads the server name (SNI) in a TLS connection’s first message and cuts the connection when it sees Discord. Geçit splits that message through the name, so the box never sees it whole while Discord reads the full message. Encryption is untouched and Geçit can’t read your traffic.',
+              'Servis sağlayıcının DPI cihazı, TLS bağlantısının ilk mesajındaki sunucu adına (SNI) bakar ve Discord’u görünce bağlantıyı keser. Geçit bu mesajı adın ortasından ikiye böler. Cihaz adı bütün olarak göremez, Discord ise mesajı eksiksiz alır. Şifrelemeye dokunulmaz, Geçit de trafiğini okuyamaz.',
+              'Your ISP’s DPI box looks at the server name (SNI) in the first message of a TLS connection and cuts the connection when it sees Discord. Geçit splits that message in the middle of the name. The box never sees the whole name, while Discord still receives the full message. Encryption stays intact, and Geçit can’t read your traffic.',
             )}
           </Typography>
         </Section>

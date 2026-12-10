@@ -104,7 +104,7 @@ impl Core {
     pub fn new() -> Arc<Core> {
         let cfg = Config::load();
         if let Some(l) = &cfg.language {
-            crate::lang::set_turkish(l == "tr");
+            crate::lang::set(l);
         }
         doh::ENABLED.store(cfg.doh, Ordering::Relaxed);
         let live = Arc::new(RwLock::new(Live { port: cfg.port, strategy: cfg.strategy, domains: cfg.domains.clone(), https_upgrade: cfg.https_upgrade }));
@@ -142,7 +142,7 @@ impl Core {
             https_upgrade: cfg.https_upgrade,
             autostart: system::autostart(),
             close_to_tray: cfg.close_to_tray,
-            language: if crate::lang::turkish() { "tr".into() } else { "en".into() },
+            language: crate::lang::code().into(),
             theme: cfg.theme.clone(),
             pac_url: cfg.pac_url(),
             domains: cfg.domains.clone(),
@@ -310,8 +310,8 @@ impl Core {
             "autostart" => system::set_autostart(as_bool()?).map_err(|e| e.to_string())?,
             "close_to_tray" => self.cfg.lock().unwrap().close_to_tray = as_bool()?,
             "language" => {
-                let l = value.as_str().filter(|l| *l == "tr" || *l == "en").ok_or("language: tr or en")?;
-                crate::lang::set_turkish(l == "tr");
+                let l = value.as_str().filter(|l| crate::lang::CODES.contains(l)).ok_or("language: tr, en, ru or es")?;
+                crate::lang::set(l);
                 self.cfg.lock().unwrap().language = Some(l.into());
             }
             "theme" => {

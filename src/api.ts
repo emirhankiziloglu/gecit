@@ -34,7 +34,7 @@ export interface GecitState {
   https_upgrade: boolean;
   autostart: boolean;
   close_to_tray: boolean;
-  language: 'tr' | 'en';
+  language: 'tr' | 'en' | 'ru' | 'es';
   theme: 'system' | 'light' | 'dark';
   domains: string[];
   default_domains: string[];
@@ -116,7 +116,7 @@ export function useGecit(ms = 1000) {
 
 const now = Date.now();
 const mockState: GecitState = {
-  version: '0.5.0',
+  version: '0.6.0',
   platform: 'windows',
   running: true,
   port: 10801,

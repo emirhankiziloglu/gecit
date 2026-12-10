@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { api, AUTHOR_URL } from '../api';
 import type { PageProps } from '../App';
 import { useNotify } from '../App';
-import { useT } from '../i18n';
+import { LANGUAGES, useT } from '../i18n';
 import { PageHeader, Section, SettingRow, SwitchRow } from '../kit';
 
 const REPO = 'https://github.com/emirhankiziloglu/gecit';
@@ -35,8 +35,8 @@ export default function Settings({ state, refresh }: PageProps) {
           <SwitchRow
             title={t('Sistem proxy ayarını kullan', 'Use the system proxy setting')}
             description={t(
-              'Tarayıcılar ve Discord, Siteler listesindekiler için Geçit’i kullanır. Geçit kapanınca ayar eski haline döner. Mac’te macOS ilk seferde parolanı sorabilir.',
-              'Browsers and Discord use Geçit for the sites on the Sites list. The setting goes back when Geçit closes. On a Mac, macOS may ask for your password the first time.',
+              'Tarayıcılar ve Discord, Siteler listesindeki adresler için Geçit’i kullanır. Geçit kapanınca ayar eski haline döner. Mac’te macOS ilk seferde parolanı sorabilir.',
+              'Browsers and Discord use Geçit for the sites on your list. The setting goes back when Geçit closes. On a Mac, macOS may ask for your password the first time.',
             )}
             checked={state.system_proxy}
             onChange={(v) => set('system_proxy', v)}
@@ -44,8 +44,8 @@ export default function Settings({ state, refresh }: PageProps) {
           <SwitchRow
             title={t('Şifreli DNS (DNS over HTTPS)', 'Encrypted DNS (DNS over HTTPS)')}
             description={t(
-              'Adlar servis sağlayıcının DNS’i yerine Cloudflare ve Google’a şifreli sorulur; DNS ile engellemeyi de aşar.',
-              'Names are asked of Cloudflare and Google over an encrypted connection instead of your ISP’s DNS, which also gets past DNS blocking.',
+              'Adlar servis sağlayıcının DNS’i yerine Cloudflare ve Google’a şifreli olarak sorulur. Böylece DNS engeli de aşılır.',
+              'Names are looked up through Cloudflare and Google over an encrypted connection instead of your ISP’s DNS, which also gets around DNS blocking.',
             )}
             checked={state.doh}
             onChange={(v) => set('doh', v)}
@@ -53,15 +53,15 @@ export default function Settings({ state, refresh }: PageProps) {
           <SwitchRow
             title={t('HTTP indirmelerini HTTPS’e yükselt', 'Fetch HTTP downloads over HTTPS')}
             description={t(
-              'Türk Telekom şifresiz HTTP indirmelerini çok yavaşlatıyor (ölçümde 0,3 MB/s; aynı dosya HTTPS ile 62 MB/s). Açıkken Geçit, http:// ile istenen dosyayı aynı sunucudan HTTPS ile çeker; sunucu desteklemiyorsa eskisi gibi HTTP ile alır. Sistem proxy ayarı açıkken tüm http:// indirmeleri buna dahil olur.',
-              'Türk Telekom slows unencrypted HTTP downloads to a crawl (0.3 MB/s measured; the same file over HTTPS: 62 MB/s). When on, Geçit fetches files asked for over http:// from the same server over HTTPS, and falls back to HTTP when the server can’t. With the system proxy setting on, every http:// download is included.',
+              'Türk Telekom şifresiz HTTP indirmelerini çok yavaşlatıyor: ölçümde 0,3 MB/s, aynı dosya HTTPS ile 62 MB/s. Bu açıkken Geçit, http:// ile istenen dosyayı aynı sunucudan HTTPS ile indirir. Sunucu HTTPS desteklemiyorsa HTTP ile devam eder. Sistem proxy ayarı açıksa tüm http:// indirmeleri bundan yararlanır.',
+              'Türk Telekom throttles unencrypted HTTP downloads heavily: 0.3 MB/s in our test, versus 62 MB/s for the same file over HTTPS. With this on, Geçit downloads files requested over http:// from the same server over HTTPS, and falls back to HTTP if the server doesn’t support it. With the system proxy setting on, this covers every http:// download.',
             )}
             checked={state.https_upgrade}
             onChange={(v) => set('https_upgrade', v)}
           />
           <SettingRow
             title={t('Port', 'Port')}
-            description={t('Geçit’in 127.0.0.1 üzerinde dinlediği port. Değiştirince Geçit yeniden başlar.', 'The port Geçit listens on at 127.0.0.1. Changing it restarts Geçit.')}
+            description={t('Geçit’in 127.0.0.1 üzerinde dinlediği port. Değiştirirsen Geçit yeniden başlar.', 'The port Geçit listens on at 127.0.0.1. Changing it restarts Geçit.')}
             last
             control={
               <Stack
@@ -70,7 +70,7 @@ export default function Settings({ state, refresh }: PageProps) {
                 sx={{ gap: 1, alignItems: 'flex-start' }}
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (portValid && portNumber !== state.port) void set('port', portNumber, t(`Port ${portNumber} oldu`, `Port is now ${portNumber}`));
+                  if (portValid && portNumber !== state.port) void set('port', portNumber, t('Port artık {port}', 'Port is now {port}', { port: portNumber }));
                 }}
               >
                 <TextField
@@ -91,13 +91,13 @@ export default function Settings({ state, refresh }: PageProps) {
         <Section title={t('Başlangıç', 'Startup')}>
           <SwitchRow
             title={t('Oturum açılınca başlat', 'Start at sign-in')}
-            description={t('Geçit oturum açınca arka planda, pencere açılmadan başlar.', 'Geçit starts in the background when you sign in, without opening its window.')}
+            description={t('Oturum açtığında Geçit arka planda, pencere açmadan başlar.', 'Geçit starts in the background when you sign in, without opening a window.')}
             checked={state.autostart}
             onChange={(v) => set('autostart', v)}
           />
           <SwitchRow
             title={t('Kapatınca arka planda çalışmaya devam et', 'Keep running in the background when closed')}
-            description={t('Pencereyi kapatmak Geçit’i durdurmaz; simgeye tıklayınca geri gelir. Kapalıysa pencereyi kapatmak Geçit’ten çıkar.', 'Closing the window doesn’t stop Geçit; click its icon to bring it back. When off, closing the window quits Geçit.')}
+            description={t('Pencereyi kapatınca Geçit çalışmaya devam eder, simgesine tıklayarak geri açabilirsin. Bu kapalıysa pencereyi kapatmak Geçit’ten çıkar.', 'Closing the window keeps Geçit running. Click its icon to bring it back. With this off, closing the window quits Geçit.')}
             checked={state.close_to_tray}
             onChange={(v) => set('close_to_tray', v)}
             last
@@ -120,8 +120,11 @@ export default function Settings({ state, refresh }: PageProps) {
             last
             control={
               <ToggleButtonGroup size="small" exclusive value={state.language} onChange={(_, v) => v && set('language', v)} aria-label={t('Dil', 'Language')}>
-                <ToggleButton value="tr">Türkçe</ToggleButton>
-                <ToggleButton value="en">English</ToggleButton>
+                {LANGUAGES.map((l) => (
+                  <ToggleButton key={l.code} value={l.code} lang={l.code}>
+                    {l.name}
+                  </ToggleButton>
+                ))}
               </ToggleButtonGroup>
             }
           />
@@ -130,7 +133,7 @@ export default function Settings({ state, refresh }: PageProps) {
         <Section title={t('Sorun giderme', 'Troubleshooting')}>
           <SettingRow
             title={t('Kayıtlar', 'Logs')}
-            description={t('Geçit’in günlük dosyası ve ayarları. Hata bildirirken eklemen işe yarar.', 'Geçit’s log file and settings. Useful to attach when reporting a problem.')}
+            description={t('Geçit’in kayıt dosyası ve ayarları. Bir sorun bildirirken bunları da eklersen işimize yarar.', 'Geçit’s log file and settings. Attach them when you report a problem.')}
             control={
               <Button variant="outlined" onClick={() => api.openLogs()}>
                 {t('Klasörü aç', 'Open folder')}
@@ -172,7 +175,7 @@ export default function Settings({ state, refresh }: PageProps) {
         <Section title={t('Hakkında', 'About')}>
           <SettingRow
             title={`Geçit ${state.version}`}
-            description={t('Emirhan Kızıloğlu tarafından yapıldı. Açık kaynak, MIT lisansı.', 'Made by Emirhan Kızıloğlu. Open source, MIT license.')}
+            description={t('Emirhan Kızıloğlu yaptı. Açık kaynak, MIT lisanslı.', 'Made by Emirhan Kızıloğlu. Open source under the MIT license.')}
             last
             control={
               <Stack direction="row" sx={{ gap: 1 }}>

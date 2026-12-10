@@ -1,24 +1,35 @@
-//! Turkish or English: the setting when there is one, otherwise Turkish when
-//! Windows' display language, format or region is Turkish.
+//! The interface's language: Turkish, English, Russian or Spanish. The
+//! setting when there is one; otherwise the system's language (and Turkish
+//! for a Turkish region).
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
-/// 0: not decided yet, 1: Turkish, 2: English.
+/// 0: not decided yet; then 1 + the index in [`CODES`].
 static LANG: AtomicU8 = AtomicU8::new(0);
+pub const CODES: [&str; 4] = ["tr", "en", "ru", "es"];
 
-fn detect() -> bool {
+fn detect() -> &'static str {
     if let Ok(v) = std::env::var("GECIT_LANG") {
-        return v.to_ascii_lowercase().starts_with("tr");
+        if let Some(c) = CODES.iter().find(|c| v.to_ascii_lowercase().starts_with(*c)) {
+            return c;
+        }
     }
     #[cfg(windows)]
     unsafe {
         use windows_sys::Win32::Globalization::*;
-        // Primary language 0x1f is Turkish; GeoID 235 is Turkey.
-        GetUserDefaultUILanguage() & 0x3ff == 0x1f || GetUserDefaultLCID() & 0x3ff == 0x1f || GetUserGeoID(GEOCLASS_NATION) == 235
+        // Primary language ids: 0x1f Turkish, 0x19 Russian, 0x0a Spanish. GeoID 235 is Turkey.
+        let ui = GetUserDefaultUILanguage() & 0x3ff;
+        if ui == 0x1f || GetUserDefaultLCID() & 0x3ff == 0x1f || GetUserGeoID(GEOCLASS_NATION) == 235 {
+            return "tr";
+        }
+        match ui {
+            0x19 => "ru",
+            0x0a => "es",
+            _ => "en",
+        }
     }
     #[cfg(target_os = "macos")]
     {
-        // The first preferred language, or a Turkish region.
         let read = |key: &str| {
             std::process::Command::new("/usr/bin/defaults")
                 .args(["read", "-g", key])
@@ -28,32 +39,79 @@ fn detect() -> bool {
         };
         let languages = read("AppleLanguages");
         let first = languages.split(['"', ',', '(', ')', '\n']).map(str::trim).find(|s| !s.is_empty()).unwrap_or_default().to_string();
-        first.starts_with("tr") || read("AppleLocale").trim().ends_with("_tr")
+        if read("AppleLocale").trim().ends_with("_tr") {
+            return "tr";
+        }
+        CODES.iter().find(|c| first.starts_with(*c)).copied().unwrap_or("en")
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {
-        std::env::var("LANG").is_ok_and(|l| l.starts_with("tr"))
+        let l = std::env::var("LANG").unwrap_or_default().to_ascii_lowercase();
+        CODES.iter().find(|c| l.starts_with(*c)).copied().unwrap_or("en")
     }
 }
 
-pub fn turkish() -> bool {
+/// The language in use: "tr", "en", "ru" or "es".
+pub fn code() -> &'static str {
     match LANG.load(Ordering::Relaxed) {
-        1 => true,
-        2 => false,
-        _ => {
-            let tr = detect();
-            LANG.store(if tr { 1 } else { 2 }, Ordering::Relaxed);
-            tr
+        0 => {
+            let c = detect();
+            set(c);
+            c
         }
+        i => CODES[(i - 1) as usize],
     }
 }
 
-/// Use Turkish (true) or English from now on.
-pub fn set_turkish(tr: bool) {
-    LANG.store(if tr { 1 } else { 2 }, Ordering::Relaxed);
+/// Use `code` from now on (unknown codes: English).
+pub fn set(code: &str) {
+    let i = CODES.iter().position(|c| *c == code).unwrap_or(1);
+    LANG.store(i as u8 + 1, Ordering::Relaxed);
 }
 
-/// The text in the interface's language.
+/// The text in the interface's language: Turkish and English given, Russian
+/// and Spanish looked up by the English (the tray menu's few words).
 pub fn t(tr: &'static str, en: &'static str) -> &'static str {
-    if turkish() { tr } else { en }
+    match code() {
+        "tr" => tr,
+        "ru" => match en {
+            "Open Geçit" => "Открыть Geçit",
+            "Stop" => "Остановить",
+            "Start" => "Запустить",
+            "Connect WARP" => "Подключить WARP",
+            "Disconnect WARP" => "Отключить WARP",
+            "Quit" => "Выйти",
+            "Geçit — running" => "Geçit — работает",
+            "Geçit — stopped" => "Geçit — остановлен",
+            other => other,
+        },
+        "es" => match en {
+            "Open Geçit" => "Abrir Geçit",
+            "Stop" => "Detener",
+            "Start" => "Iniciar",
+            "Connect WARP" => "Conectar WARP",
+            "Disconnect WARP" => "Desconectar WARP",
+            "Quit" => "Salir",
+            "Geçit — running" => "Geçit — en marcha",
+            "Geçit — stopped" => "Geçit — detenido",
+            other => other,
+        },
+        _ => en,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn languages() {
+        super::set("ru");
+        assert_eq!(super::code(), "ru");
+        assert_eq!(super::t("Durdur", "Stop"), "Остановить");
+        super::set("es");
+        assert_eq!(super::t("Çıkış", "Quit"), "Salir");
+        super::set("xx");
+        assert_eq!(super::code(), "en");
+        super::set("tr");
+        assert_eq!(super::t("Durdur", "Stop"), "Durdur");
+    }
 }

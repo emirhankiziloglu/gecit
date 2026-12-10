@@ -85,7 +85,7 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
         title={t('Panel', 'Dashboard')}
         subtitle={
           state.running
-            ? t('Discord ve listedeki siteler Geçit üzerinden açılıyor. Diğer trafiğe dokunulmuyor.', 'Discord and the listed sites open through Geçit. Other traffic is left alone.')
+            ? t('Discord ve listedeki siteler Geçit’ten geçiyor, diğer trafiğe dokunulmuyor.', 'Discord and the sites on your list go through Geçit. Everything else connects directly.')
             : t('Geçit durduruldu: engelli siteler açılmaz.', 'Geçit is stopped: blocked sites won’t open.')
         }
         actions={
@@ -104,7 +104,7 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
       {state.error && (
         <Alert severity="error" sx={{ mb: 3 }}>
           {t('Proxy başlatılamadı', "Couldn't start the proxy")} ({state.error}).{' '}
-          {t('Port başka bir programda olabilir; Ayarlar’dan değiştirebilirsin.', 'Another program may use the port; you can change it in Settings.')}
+          {t('Portu başka bir program kullanıyor olabilir. Ayarlar’dan değiştirebilirsin.', 'Another program may be using the port. You can change it in Settings.')}
         </Alert>
       )}
 
@@ -176,7 +176,7 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
           >
             {probe.rows.length === 0 ? (
               <Typography sx={{ color: 'text.secondary', py: 2 }}>
-                {probe.running ? t('Discord’un üç servisi deneniyor…', 'Trying Discord’s three services…') : t('Test et’e bas: bir saniye sürer.', 'Press Test: it takes a second.')}
+                {probe.running ? t('Discord’un üç servisi deneniyor…', 'Trying Discord’s three services…') : t('Test et’e bas, yaklaşık bir saniye sürer.', 'Press Test. It takes about a second.')}
               </Typography>
             ) : (
               <>
@@ -209,8 +209,8 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
                 {reachable === false && (
                   <Alert severity="warning" sx={{ mt: 2 }} action={<Button size="small" color="inherit" onClick={() => go('method')}>{t('Yöntemler', 'Methods')}</Button>}>
                     {probe.best
-                      ? t('Seçili yöntem işe yaramıyor; başka bir yöntem çalışıyor.', 'The selected method doesn’t work; another one does.')
-                      : t('Hiçbir yöntem aşamadı: servis sağlayıcın adresleri de engelliyor olabilir.', 'No method got through: your ISP may block the addresses too.')}
+                      ? t('Seçili yöntem işe yaramıyor ama başka bir yöntem çalışıyor.', 'The selected method doesn’t work, but another one does.')
+                      : t('Hiçbir yöntem işe yaramadı. Servis sağlayıcın Discord’un adreslerini de engelliyor olabilir.', 'No method worked. Your ISP may be blocking Discord’s addresses as well.')}
                   </Alert>
                 )}
               </>
@@ -230,7 +230,7 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
         />
         <Metric
           icon={<SwapVertRounded />}
-          label={t('Aktarılan veri', 'Data moved')}
+          label={t('Aktarılan veri', 'Data transferred')}
           value={formatBytes(stats.down)}
           hint={`${formatBytes(stats.up)} ${t('gönderildi', 'sent')}`}
         />
@@ -238,7 +238,7 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
           icon={<ErrorOutlineRounded />}
           label={t('Kurulamayan bağlantı', 'Failed connections')}
           value={formatNumber(stats.failed, lang)}
-          hint={stats.failed > 0 ? t('ad çözülemedi ya da sunucu yanıt vermedi', 'name not found or server didn’t answer') : t('sorun yok', 'none')}
+          hint={stats.failed > 0 ? t('ad çözülemedi ya da sunucu yanıt vermedi', 'name not found or no answer from the server') : t('sorun yok', 'none')}
         />
       </Stack>
 
@@ -255,7 +255,7 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
             <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5 }}>
               {state.running
                 ? t('Tarayıcıda discord.com’u aç ya da Discord’u Uygulamalar’dan yeniden başlat.', 'Open discord.com in your browser, or restart Discord from Apps.')
-                : t('Geçit’i başlattığında burada görünecek.', 'They’ll show here once Geçit is started.')}
+                : t('Geçit’i başlatınca burada görünecek.', 'They’ll show up here once Geçit is running.')}
             </Typography>
           </Box>
         ) : (
@@ -278,7 +278,7 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
                     <Stack direction="row" sx={{ alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
                       {h.host}
                       {h.upgraded > 0 && (
-                        <Tooltip title={t('http:// ile istendi, Geçit HTTPS ile çekti (servis sağlayıcı yavaşlatamaz)', 'Asked for over http://, fetched by Geçit over HTTPS (your ISP can’t slow it down)')}>
+                        <Tooltip title={t('http:// ile istendi, Geçit HTTPS ile indirdi. Servis sağlayıcı bunu yavaşlatamaz.', 'Requested over http://, downloaded by Geçit over HTTPS, so your ISP can’t throttle it.')}>
                           <span>
                             <StatusBadge status="info">{t('HTTPS’e yükseltildi', 'Upgraded to HTTPS')}</StatusBadge>
                           </span>

@@ -54,6 +54,9 @@ Pencereyi kapatınca Geçit bildirim alanında çalışmaya devam eder; simgeye 
 sağ tıklayıp **Çıkış** seçince Windows proxy ayarı eski haline döner. İstersen **Ayarlar → Windows açılınca
 başlat** seçeneğini aç.
 
+Arayüz Türkçe, İngilizce, Rusça ve İspanyolca; dil Windows'un ya da macOS'un dilinden seçilir, **Ayarlar →
+Dil**'den değiştirilebilir.
+
 Geçit'in sayfaları:
 
 - **Panel:** Geçit açık mı, Discord'un üç servisine ulaşılıyor mu, hangi siteler Geçit'ten geçti ve ne kadar

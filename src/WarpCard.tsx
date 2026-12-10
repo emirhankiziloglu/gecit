@@ -65,12 +65,12 @@ export default function WarpCard() {
             <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.25 }}>
               {warp && !warp.installed
                 ? t(
-                    'Cloudflare’in ücretsiz WARP uygulaması bilgisayarın tüm trafiğini şifreli bir tünelden geçirir. Kurarsan Geçit buradan tek tıkla açıp kapatır.',
-                    'Cloudflare’s free WARP app sends all of your PC’s traffic through an encrypted tunnel. Install it and Geçit turns it on and off from here.',
+                    'Cloudflare’in ücretsiz WARP uygulaması bilgisayarındaki tüm trafiği şifreli bir tünelden geçirir. Kurarsan Geçit onu buradan tek tıkla açıp kapatabilir.',
+                    'Cloudflare’s free WARP app sends all your computer’s traffic through an encrypted tunnel. Once it’s installed, Geçit can turn it on and off from here.',
                   )
                 : t(
-                    'Tüm trafiği Cloudflare üzerinden şifreli geçirir. Sistem proxy ayarına uymayan programlar (oyun başlatıcıları gibi), sesli sohbet ve servis sağlayıcının yavaşlattığı indirmeler için.',
-                    'Sends all traffic through Cloudflare, encrypted. For programs that ignore the system proxy setting (like game launchers), voice chat, and downloads your ISP slows down.',
+                    'Tüm trafiği Cloudflare üzerinden şifreli gönderir. Sistem proxy ayarına uymayan programlar (oyun başlatıcıları gibi), sesli sohbet ve servis sağlayıcının yavaşlattığı indirmeler için işe yarar.',
+                    'Sends all traffic through Cloudflare, encrypted. Useful for programs that ignore the system proxy setting (such as game launchers), for voice chat, and for downloads your ISP throttles.',
                   )}
             </Typography>
           </Box>
