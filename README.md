@@ -75,12 +75,23 @@ Geçit'in sayfaları:
 
 ### macOS
 
-Release sayfasındaki **`Gecit-<sürüm>-macOS.dmg`** hem Apple Silicon hem Intel Mac'lerde çalışır (macOS
-11 ve sonrası). Dosyayı aç, Geçit'i Uygulamalar klasörüne sürükle.
+Apple Silicon ve Intel Mac'lerde çalışır (macOS 11 ve sonrası). En kolay yol: **Terminal**'i aç, şunu
+yapıştır, Enter'a bas. Son sürümü indirir, Uygulamalar'a koyar ve açar; güncellemek için de aynı komut:
 
-- Apple'ın onayından (notarization) geçmediği için ilk açılışta macOS engeller: Geçit'e **sağ tıkla → Aç**
-  ya da **Sistem Ayarları → Gizlilik ve Güvenlik → Yine de Aç**. Terminal'den:
-  `xattr -dr com.apple.quarantine /Applications/Gecit.app`
+```bash
+curl -fsSL https://raw.githubusercontent.com/emirhankiziloglu/gecit/main/install-macos.sh | bash
+```
+
+Release sayfasındaki **`Gecit-<sürüm>-macOS.dmg`** dosyasını tarayıcıdan indirirsen macOS
+**"Apple, Gecit öğesinin… doğrulayamadı"** deyip açmaz, çünkü Geçit Apple'ın ücretli onayından
+(notarization) geçmedi. O zaman:
+
+- **Sistem Ayarları → Gizlilik ve Güvenlik**'e gir, en alttaki "Gecit engellendi" satırında
+  **Yine de Aç**'a bas (macOS 15'te sağ tık → Aç artık işe yaramıyor), ya da
+- Terminal'de `xattr -dr com.apple.quarantine /Applications/Gecit.app` çalıştırıp Geçit'i yeniden aç.
+
+Diğer notlar:
+
 - Sistem proxy ayarını değiştirirken macOS bir kez yönetici parolanı sorabilir.
 - Mac sürümü yeni; sorun görürsen [bildir](https://github.com/emirhankiziloglu/gecit/issues).
 
@@ -250,5 +261,15 @@ small Rust program: no services, drivers, DLL injection or administrator rights.
   command line.
 
 Voice audio (UDP) goes directly, and blocks on Discord's IP addresses can't be bypassed this way.
+
+**macOS** (Apple Silicon and Intel, macOS 11+): paste this into Terminal. It installs or updates Geçit
+without the "Apple could not verify" warning a browser download gets, since the app isn't notarized:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/emirhankiziloglu/gecit/main/install-macos.sh | bash
+```
+
+If you already downloaded the `.dmg`, use **System Settings → Privacy & Security → Open Anyway**, or run
+`xattr -dr com.apple.quarantine /Applications/Gecit.app`.
 
 Made by [Emirhan Kızıloğlu](https://emirhankiziloglu.com) · MIT license.

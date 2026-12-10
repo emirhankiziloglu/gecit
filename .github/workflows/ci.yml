@@ -42,3 +42,18 @@ jobs:
         working-directory: src-tauri
       - run: cargo build --release
         working-directory: src-tauri
+
+  macos-install:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install script puts Gecit.app in Applications without quarantine
+        env:
+          GECIT_NO_OPEN: "1"
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          bash install-macos.sh
+          test -x /Applications/Gecit.app/Contents/MacOS/*
+          if xattr /Applications/Gecit.app | grep -q quarantine; then exit 1; fi
+          codesign --verify --deep /Applications/Gecit.app
+          lipo -archs /Applications/Gecit.app/Contents/MacOS/*
