@@ -5,7 +5,12 @@
 //! for discord.com. Cloudflare's and Google's resolvers are asked by IP
 //! address over HTTPS, so there is no name to look up first and no plain DNS
 //! for the ISP to rewrite. When none answers (blocked too, or offline), the
-//! system's resolver is used, but never a block-page address it hands out.
+//! last address DoH gave for the name is used, else the system's resolver,
+//! but never a block-page address it hands out. A name DoH answers with no
+//! IPv4 address (IPv6-only ones such as ipv6.msftconnecttest.com) goes to
+//! the system's resolver without counting as a DoH failure. (It used to
+//! count: every half hour Windows' IPv6 check sent all lookups to the ISP's
+//! DNS for 30 seconds.)
 //!
 //! The DoH client lives on a runtime of its own for the whole run. (It used
 //! to be made on whichever runtime asked first; when that was the start-up
@@ -22,8 +27,10 @@ use std::time::{Duration, Instant};
 const RESOLVERS: [&str; 3] = ["https://1.1.1.1/dns-query", "https://8.8.8.8/resolve", "https://1.0.0.1/dns-query"];
 /// How long one resolver gets.
 const ASK_TIMEOUT: Duration = Duration::from_secs(3);
+/// The next resolver is asked this long after the one before, if no answer came yet.
+const STAGGER: Duration = Duration::from_millis(400);
 /// After all of them failed, DoH isn't tried again for this long.
-const REST: Duration = Duration::from_secs(30);
+const REST: Duration = Duration::from_secs(15);
 
 struct Cache {
     names: HashMap<String, (Vec<IpAddr>, Instant)>,
@@ -76,38 +83,49 @@ pub async fn resolve(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
     }
     let key = host.to_ascii_lowercase();
     let now = Instant::now();
-    let skip_doh = {
+    let at = |ips: &[IpAddr]| ips.iter().map(|ip| SocketAddr::new(*ip, port)).collect::<Vec<_>>();
+    let (skip_doh, stale) = {
         let c = cache().lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((ips, until)) = c.names.get(&key) {
+        let known = c.names.get(&key);
+        if let Some((ips, until)) = known {
             if *until > now {
-                return Ok(ips.iter().map(|ip| SocketAddr::new(*ip, port)).collect());
+                return Ok(at(ips));
             }
         }
-        c.rest_until.is_some_and(|t| t > now) || !ENABLED.load(std::sync::atomic::Ordering::Relaxed)
+        let resting = c.rest_until.is_some_and(|t| t > now);
+        (resting || !ENABLED.load(std::sync::atomic::Ordering::Relaxed), known.map(|(ips, _)| ips.clone()))
     };
+    let doh_on = ENABLED.load(std::sync::atomic::Ordering::Relaxed);
     if !skip_doh {
         if let Some((rt, client)) = doh() {
             let (client, name) = (client.clone(), key.clone());
-            let answer = rt
-                .spawn(async move {
-                    for url in RESOLVERS {
-                        if let Some(found) = ask(&client, url, &name).await.filter(|(ips, _)| !ips.is_empty()) {
-                            return Some(found);
-                        }
-                    }
-                    None
-                })
-                .await
-                .ok()
-                .flatten();
-            if let Some((ips, ttl)) = answer {
-                cache().lock().unwrap_or_else(|e| e.into_inner()).names.insert(key, (ips.clone(), now + ttl));
-                return Ok(ips.into_iter().map(|ip| SocketAddr::new(ip, port)).collect());
+            let answer = rt.spawn(async move { ask_all(client, name).await }).await.ok().flatten();
+            match answer {
+                Some((ips, ttl)) if !ips.is_empty() => {
+                    cache().lock().unwrap_or_else(|e| e.into_inner()).names.insert(key, (ips.clone(), now + ttl));
+                    return Ok(at(&ips));
+                }
+                // Answered, with no IPv4 address (an IPv6-only name, or no
+                // such name): DoH works, the system's DNS may have an IPv6 one.
+                Some(_) => return system(host, port).await,
+                None => {}
             }
         }
-        log::warn!("DNS over HTTPS unanswered for {key}; trying the system's DNS");
+        log::warn!("DNS over HTTPS unanswered for {key}; trying again in {}s", REST.as_secs());
         cache().lock().unwrap_or_else(|e| e.into_inner()).rest_until = Some(now + REST);
     }
+    // DoH is out for now: the last address it gave beats the ISP's DNS, which
+    // may hand out a block page.
+    if doh_on {
+        if let Some(ips) = stale {
+            return Ok(at(&ips));
+        }
+    }
+    system(host, port).await
+}
+
+/// The system's DNS, without block-page addresses.
+async fn system(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
     let all: Vec<SocketAddr> = tokio::net::lookup_host((host, port)).await?.collect();
     let found: Vec<SocketAddr> = all.iter().copied().filter(|a| !poisoned(&a.ip())).collect();
     if found.is_empty() {
@@ -117,6 +135,29 @@ pub async fn resolve(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
         return Err(io::Error::new(io::ErrorKind::NotFound, format!("no usable address for {host}")));
     }
     Ok(found)
+}
+
+/// The first answer from the resolvers, asked a moment apart: a slow or
+/// dropped query to one doesn't hold the lookup up. An empty answer (no
+/// IPv4 address) is still an answer; it's kept in case no one has addresses.
+async fn ask_all(client: reqwest::Client, name: String) -> Option<(Vec<IpAddr>, Duration)> {
+    let mut set = tokio::task::JoinSet::new();
+    for (i, url) in RESOLVERS.into_iter().enumerate() {
+        let (client, name) = (client.clone(), name.clone());
+        set.spawn(async move {
+            tokio::time::sleep(STAGGER * i as u32).await;
+            ask(&client, url, &name).await
+        });
+    }
+    let mut empty = None;
+    while let Some(done) = set.join_next().await {
+        match done.ok().flatten() {
+            Some(found) if !found.0.is_empty() => return Some(found),
+            Some(none) => empty = Some(none),
+            None => {}
+        }
+    }
+    empty
 }
 
 /// One resolver's A records for `name`, and how long they may be kept.
@@ -133,9 +174,12 @@ async fn ask(client: &reqwest::Client, url: &str, name: &str) -> Option<(Vec<IpA
         .json()
         .await
         .ok()?;
+    // No "Answer" (no such name, or no A record) is an answer too.
+    answer.get("Status")?;
     let mut ttl = u64::MAX;
     let ips: Vec<IpAddr> = answer["Answer"]
-        .as_array()?
+        .as_array()
+        .map_or(&[][..], Vec::as_slice)
         .iter()
         .filter(|a| a["type"].as_u64() == Some(1))
         .filter_map(|a| {

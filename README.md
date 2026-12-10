@@ -148,6 +148,16 @@ Dört yöntem var ve Geçit her açılışta hepsini aynı anda dener:
 
 Aralık 2026'da Türk Telekom hattında TLS kaydı bölmek işe yarıyor, TCP bölmek yaramıyor.
 
+**Takılan bağlantı kendiliğinden düzelir.** Filtre her ClientHello'yu aynı şekilde durdurmuyor; seçili
+yöntem bazen bir sunucuda tutmayabiliyor. Sunucu ClientHello'ya 4 saniye içinde cevap vermezse (bağlantı
+sıfırlanır, kapanır ya da sessiz kalırsa) Geçit aynı ClientHello'yu yeni bir bağlantıyla diğer TLS kaydı
+yöntemleriyle tekrar gönderir. Uygulamanın TLS'i henüz başlamadığı için bir şey kaybolmaz, Discord
+bekleyip durmaz. İşe yarayan yöntem o sunucu için 10 dakika önce denenir. Ölçüm: engellenen `tcp-sni`
+seçiliyken discord.com 0,23 saniyede açıldı, Geçit tek paket yöntemine kendisi geçti.
+
+Şifreli DNS bir an cevap vermezse o adın son bilinen adresi kullanılır, servis sağlayıcının DNS'ine
+hemen düşülmez.
+
 ## Yavaş indirmeler: HTTP → HTTPS yükseltme
 
 Türk Telekom şifresiz HTTP (port 80) indirmelerini çok yavaşlatıyor. Aralık 2026'da aynı hatta aynı dosya:
@@ -242,7 +252,9 @@ small Rust program: no services, drivers, DLL injection or administrator rights.
   into two TLS records at the server name (ByeDPI's `--tlsrec 1+s`), disguises the `Host` header of
   plain HTTP, and resolves names over DNS over HTTPS.
 - Tests four strategies against Discord's API, gateway and CDN at once on every start (about a
-  second, versus minutes for blockcheck) and uses the one that works.
+  second, versus minutes for blockcheck) and uses the one that works. A ClientHello the server
+  doesn't answer within 4 seconds (reset, closed or silent) is sent again on a new connection with the
+  other TLS-record strategies, before the app notices; what worked is used first for that server.
 - Points Windows' proxy setting (a PAC file) at itself for every site by default, like SplitWire's ByeDPI
   tunnel, with no list to keep (local addresses go directly); a "listed sites only" mode is still there.
   Restores the setting on exit.

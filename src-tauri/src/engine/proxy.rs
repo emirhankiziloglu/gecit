@@ -8,11 +8,12 @@
 //! untouched: the TLS itself is still between the app and the site, Geçit
 //! can't read it.
 
-use super::{doh, tls, Live, Stats};
+use super::{doh, tls, Live, Stats, Strategy};
+use std::collections::HashMap;
 use std::io;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, RwLock};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 
@@ -94,7 +95,7 @@ async fn socks5(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats
         socks_reply(&mut client, COMMAND_NOT_SUPPORTED).await?;
         return Err(bad("SOCKS5: only CONNECT is supported"));
     }
-    let upstream = match connect(&host, port, &stats).await {
+    let upstream = match connect(&host, port, &stats, 0).await {
         Ok(u) => u,
         Err(e) => {
             let code = match e.kind() {
@@ -171,7 +172,7 @@ async fn http(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats>)
         let Some((host, port)) = split_authority(target, 443) else {
             return respond(&mut client, "400 Bad Request", "text/plain", "bad CONNECT target\n").await;
         };
-        let upstream = match connect(&host, port, &stats).await {
+        let upstream = match connect(&host, port, &stats, 0).await {
             Ok(u) => u,
             Err(e) => {
                 let _ = respond(&mut client, "502 Bad Gateway", "text/plain", &format!("Geçit couldn't reach {host}:{port}: {e}\n")).await;
@@ -217,10 +218,10 @@ async fn http(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats>)
             stats.note_upgrade(&key);
             log::debug!("{host}: HTTP request fetched over HTTPS");
             client.write_all(&answer).await?;
-            return pipe(client, tls, &stats, &key, 0).await;
+            return pipe(client, tls, &stats, &key, 0, 0).await;
         }
     }
-    let mut upstream = match connect(&host, port, &stats).await {
+    let mut upstream = match connect(&host, port, &stats, 0).await {
         Ok(u) => u,
         Err(e) => {
             let _ = respond(&mut client, "502 Bad Gateway", "text/plain", &format!("Geçit couldn't reach {host}:{port}: {e}\n")).await;
@@ -231,7 +232,7 @@ async fn http(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats>)
     upstream.write_all(disguise_http(&head, true).as_bytes()).await?;
     upstream.write_all(&rest).await?;
     stats.note(&host, port);
-    pipe(client, upstream, &stats, &super::host_key(&host, port), 0).await
+    pipe(client, upstream, &stats, &super::host_key(&host, port), 0, 0).await
 }
 
 /// A plain HTTP request head with its Host header's name in mixed case
@@ -274,13 +275,15 @@ fn http_request_head(data: &[u8]) -> Option<usize> {
 
 // ---- Both ----
 
-/// A connection to `host:port`, the name looked up over DoH.
-async fn connect(host: &str, port: u16, stats: &Stats) -> io::Result<TcpStream> {
+/// A connection to `host:port`, the name looked up over DoH. `turn`: which
+/// try this is; each starts at the next address.
+async fn connect(host: &str, port: u16, stats: &Stats, turn: usize) -> io::Result<TcpStream> {
     let addrs = doh::resolve(host, port).await.inspect_err(|_| {
         stats.failed.fetch_add(1, Ordering::Relaxed);
     })?;
     let mut last = None;
-    for addr in addrs.iter().take(4) {
+    let start = if addrs.is_empty() { 0 } else { turn % addrs.len() };
+    for addr in addrs.iter().cycle().skip(start).take(addrs.len().min(4)) {
         match tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(addr)).await {
             Ok(Ok(s)) => {
                 s.set_nodelay(true)?;
@@ -319,16 +322,54 @@ async fn relay(mut client: TcpStream, mut upstream: TcpStream, mut first: Vec<u8
             }
             first.extend_from_slice(&more[..got]);
         }
-        let strategy = live.read().unwrap_or_else(|e| e.into_inner()).strategy;
+        let chosen = live.read().unwrap_or_else(|e| e.into_inner()).strategy;
         let (hello, rest) = first.split_at(want);
-        let writes = strategy.writes(hello);
-        log::debug!("{host}:{port}: ClientHello for {} sent as {} ({} writes)", tls::sni(hello).unwrap_or("(no name)"), strategy.label(), writes.len());
-        for w in &writes {
-            upstream.write_all(w).await?;
-            upstream.flush().await?;
+        let plan = attempts(learned(&key).unwrap_or(chosen));
+        let mut upstream = Some(upstream);
+        for (turn, &strategy) in plan.iter().enumerate() {
+            let last = turn + 1 == plan.len();
+            let up = match upstream.take() {
+                Some(up) => Ok(up),
+                None => connect(host, port, &stats, turn).await,
+            };
+            let mut up = match up {
+                Ok(up) => up,
+                Err(e) if last => return Err(e),
+                Err(e) => {
+                    log::debug!("{host}:{port}: reconnecting failed ({e})");
+                    continue;
+                }
+            };
+            if let Err(e) = send_hello(&mut up, hello, rest, strategy).await {
+                if last {
+                    return Err(e);
+                }
+                log::debug!("{host}:{port}: ClientHello as {} not sent ({e})", strategy.label());
+                continue;
+            }
+            if last {
+                // Out of other ways: whatever comes, whenever it comes.
+                return pipe(client, up, &stats, &key, first.len() as u64, 0).await;
+            }
+            // The server's first answer, or a sign the ClientHello was
+            // stopped: a reset, the connection closed, or silence.
+            let mut reply = vec![0u8; 16 * 1024];
+            let why = match tokio::time::timeout(FIRST_ANSWER, up.read(&mut reply)).await {
+                Ok(Ok(n)) if n > 0 => {
+                    if turn > 0 {
+                        log::info!("{host}:{port}: no answer as {}; {} worked", plan[0].label(), strategy.label());
+                    }
+                    learn(&key, strategy, chosen);
+                    client.write_all(&reply[..n]).await?;
+                    return pipe(client, up, &stats, &key, first.len() as u64, n as u64).await;
+                }
+                Ok(Ok(_)) => "closed".to_string(),
+                Ok(Err(e)) => e.to_string(),
+                Err(_) => format!("nothing in {}s", FIRST_ANSWER.as_secs()),
+            };
+            log::debug!("{host}:{port}: ClientHello for {} as {} unanswered ({why}); trying again", tls::sni(hello).unwrap_or("(no name)"), strategy.label());
         }
-        upstream.write_all(rest).await?;
-        sent = first.len() as u64;
+        return Ok(());
     } else if let Some(end) = http_request_head(&first) {
         // Plain HTTP through a tunnel (SOCKS5 or CONNECT to port 80): over
         // HTTPS when the server can, else as it is with the Host disguised.
@@ -345,7 +386,7 @@ async fn relay(mut client: TcpStream, mut upstream: TcpStream, mut first: Vec<u8
                 drop(upstream);
                 tls.write_all(&first[end..]).await?;
                 client.write_all(&answer).await?;
-                return pipe(client, tls, &stats, &key, first.len() as u64).await;
+                return pipe(client, tls, &stats, &key, first.len() as u64, 0).await;
             }
         }
         let head = disguise_http(&String::from_utf8_lossy(&first[..end]), false);
@@ -356,18 +397,77 @@ async fn relay(mut client: TcpStream, mut upstream: TcpStream, mut first: Vec<u8
         upstream.write_all(&first).await?;
         sent = first.len() as u64;
     }
-    pipe(client, upstream, &stats, &key, sent).await
+    pipe(client, upstream, &stats, &key, sent, 0).await
 }
 
-/// Both directions untouched until either side closes. `sent`: bytes of
-/// the first flight already passed along.
-async fn pipe<U: AsyncRead + AsyncWrite + Unpin>(mut client: TcpStream, mut upstream: U, stats: &Stats, key: &str, sent: u64) -> io::Result<()> {
+/// Both directions untouched until either side closes. `sent`, `received`:
+/// bytes already passed along each way.
+async fn pipe<U: AsyncRead + AsyncWrite + Unpin>(mut client: TcpStream, mut upstream: U, stats: &Stats, key: &str, sent: u64, received: u64) -> io::Result<()> {
     stats.active.fetch_add(1, Ordering::Relaxed);
     let r = tokio::io::copy_bidirectional(&mut client, &mut upstream).await;
     stats.active.fetch_sub(1, Ordering::Relaxed);
     let (up, down) = r.as_ref().map_or((0, 0), |&(u, d)| (u, d));
-    stats.add_bytes(key, sent + up, down);
+    stats.add_bytes(key, sent + up, received + down);
     r.map(|_| ())
+}
+
+// ---- Trying again ----
+//
+// A filter doesn't stop every ClientHello the same way every time, and a
+// way that works for one server can fail for another. So a ClientHello the
+// server doesn't answer in a few seconds (reset, closed, or silence) is
+// sent again on a new connection, the next way, before the app notices.
+// The app's TLS hasn't started yet, so nothing is lost. A way that worked
+// after the chosen one failed is used first for that server for a while.
+
+/// How long a server gets to answer a ClientHello before it's sent again.
+const FIRST_ANSWER: Duration = Duration::from_secs(4);
+/// How long a way found by trying again is kept for its server.
+const LEARNED_FOR: Duration = Duration::from_secs(10 * 60);
+
+/// The ways to try for one connection: `first`, then the other TLS-record
+/// ones (with no bypass chosen, just that).
+fn attempts(first: Strategy) -> Vec<Strategy> {
+    if first == Strategy::None {
+        return vec![first];
+    }
+    let mut plan = vec![first];
+    for s in [Strategy::TlsrecSniOneSegment, Strategy::TlsrecSni, Strategy::TlsrecMulti] {
+        if !plan.contains(&s) {
+            plan.push(s);
+        }
+    }
+    plan.truncate(3);
+    plan
+}
+
+fn learned_ways() -> &'static Mutex<HashMap<String, (Strategy, Instant)>> {
+    static L: OnceLock<Mutex<HashMap<String, (Strategy, Instant)>>> = OnceLock::new();
+    L.get_or_init(Default::default)
+}
+
+/// The way that last worked for `key` after the chosen one didn't.
+fn learned(key: &str) -> Option<Strategy> {
+    let ways = learned_ways().lock().unwrap_or_else(|e| e.into_inner());
+    ways.get(key).filter(|(_, at)| at.elapsed() < LEARNED_FOR).map(|(s, _)| *s)
+}
+
+fn learn(key: &str, worked: Strategy, chosen: Strategy) {
+    let mut ways = learned_ways().lock().unwrap_or_else(|e| e.into_inner());
+    if worked == chosen {
+        ways.remove(key);
+    } else {
+        ways.insert(key.to_string(), (worked, Instant::now()));
+    }
+}
+
+/// The ClientHello the `strategy`'s way, then whatever followed it.
+async fn send_hello(up: &mut TcpStream, hello: &[u8], rest: &[u8], strategy: Strategy) -> io::Result<()> {
+    for w in strategy.writes(hello) {
+        up.write_all(&w).await?;
+        up.flush().await?;
+    }
+    up.write_all(rest).await
 }
 
 #[cfg(test)]
@@ -382,6 +482,61 @@ mod tests {
         assert_eq!(disguise_http(head, false), "GET / HTTP/1.1\r\nhOSt: discord.com\r\nConnection: keep-alive\r\n\r\n");
         assert_eq!(http_request_head(head.as_bytes()), Some(head.len()));
         assert_eq!(http_request_head(b"\x16\x03\x01"), None);
+    }
+
+    #[test]
+    fn fallbacks_are_the_other_tls_record_ways() {
+        use Strategy::*;
+        assert_eq!(attempts(TlsrecSni), vec![TlsrecSni, TlsrecSniOneSegment, TlsrecMulti]);
+        assert_eq!(attempts(TlsrecSniOneSegment), vec![TlsrecSniOneSegment, TlsrecSni, TlsrecMulti]);
+        assert_eq!(attempts(TcpSni), vec![TcpSni, TlsrecSniOneSegment, TlsrecSni]);
+        assert_eq!(attempts(None), vec![None]);
+    }
+
+    /// A ClientHello the server drops (as a filter's reset would) is sent
+    /// again on a new connection; the app only sees the answer.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_dropped_client_hello_is_sent_again() {
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let server_port = server.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            for turn in 0..2 {
+                let (mut s, _) = server.accept().await.unwrap();
+                let mut buf = vec![0u8; 4096];
+                while let Ok(Ok(n)) = tokio::time::timeout(Duration::from_millis(300), s.read(&mut buf)).await {
+                    if n == 0 {
+                        break;
+                    }
+                }
+                if turn == 1 {
+                    s.write_all(b"\x16\x03\x03hi").await.unwrap();
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+            }
+        });
+
+        let proxy = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proxy_addr = proxy.local_addr().unwrap();
+        let live = Arc::new(RwLock::new(Live { port: proxy_addr.port(), strategy: Strategy::TlsrecSni, domains: Vec::new(), https_upgrade: false, route_all: true }));
+        tokio::spawn(async move {
+            let (c, _) = proxy.accept().await.unwrap();
+            let _ = handle(c, live, Arc::new(Stats::default())).await;
+        });
+
+        let mut app = TcpStream::connect(proxy_addr).await.unwrap();
+        app.write_all(format!("CONNECT 127.0.0.1:{server_port} HTTP/1.1\r\nHost: x\r\n\r\n").as_bytes()).await.unwrap();
+        let mut established = Vec::new();
+        while !established.ends_with(b"\r\n\r\n") {
+            let mut b = [0u8; 1];
+            app.read_exact(&mut b).await.unwrap();
+            established.push(b[0]);
+        }
+        assert!(established.starts_with(b"HTTP/1.1 200"));
+        app.write_all(&tls::probe_hello("discord.com")).await.unwrap();
+        let mut answer = [0u8; 5];
+        tokio::time::timeout(Duration::from_secs(10), app.read_exact(&mut answer)).await.expect("no answer").unwrap();
+        assert_eq!(&answer, b"\x16\x03\x03hi");
+        assert_eq!(learned(&format!("127.0.0.1:{server_port}")), Some(Strategy::TlsrecSniOneSegment));
     }
 
     #[test]
