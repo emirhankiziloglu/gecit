@@ -179,20 +179,27 @@ fn install_update(app: AppHandle) {
 /// such a Discord is restarted through Geçit, in the tray as it was.
 fn restart_early_discord(app: AppHandle, core: Arc<Core>) {
     std::thread::spawn(move || {
-        let mut done: Vec<&'static str> = Vec::new();
+        // Per edition: restarted, or how many tries failed (two at most).
+        let mut tries: std::collections::HashMap<&'static str, u32> = Default::default();
         for _ in 0..45 {
             std::thread::sleep(std::time::Duration::from_secs(2));
             if !core.cfg.lock().unwrap().restart_discord_at_start || !core.running() {
                 return;
             }
             for d in crate::system::discord_installs() {
-                if done.contains(&d.name) || !core.discord_before_gecit(&d) {
+                let n = tries.entry(d.name).or_default();
+                if *n >= 2 || !core.discord_lost_race(&d) {
                     continue;
                 }
-                done.push(d.name);
                 match core.restart_discord_as(d.name, true) {
-                    Ok(()) => log::info!("{} started before Geçit at sign-in; restarted through Geçit", d.name),
-                    Err(e) => log::warn!("{}: couldn't restart through Geçit: {e}", d.name),
+                    Ok(()) => {
+                        *n = 2;
+                        log::info!("{} started before Geçit at sign-in; restarted through Geçit", d.name);
+                    }
+                    Err(e) => {
+                        *n += 1;
+                        log::warn!("{}: couldn't restart through Geçit: {e}", d.name);
+                    }
                 }
             }
             refresh_tray(&app);

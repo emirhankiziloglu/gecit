@@ -25,7 +25,7 @@ pub struct Core {
     proxy_applied_at: Mutex<Option<std::time::SystemTime>>,
     /// The last answer to "did this Discord start before Geçit?", by the
     /// time its oldest process started (asking costs a PowerShell run).
-    discord_checked: Mutex<std::collections::HashMap<&'static str, (std::time::SystemTime, bool)>>,
+    discord_checked: Mutex<std::collections::HashMap<&'static str, (std::time::SystemTime, Option<bool>)>>,
 }
 
 #[derive(Default)]
@@ -309,6 +309,7 @@ impl Core {
             })?;
             // Only now: a setting not put back is tried again next time.
             self.proxy_on.store(false, Ordering::Relaxed);
+            *self.proxy_applied_at.lock().unwrap() = None;
         }
         Ok(())
     }
@@ -499,19 +500,39 @@ impl Core {
     /// Whether `d` runs since before the proxy setting went on, and wasn't
     /// started through Geçit.
     pub fn discord_before_gecit(&self, d: &system::Discord) -> bool {
-        let Some(applied) = *self.proxy_applied_at.lock().unwrap() else { return false };
-        let Some(started) = system::oldest_start(d.exe) else { return false };
-        if started >= applied {
-            return false;
+        self.discord_early(d).is_some()
+    }
+
+    /// For a Discord that runs since before the proxy setting went on and
+    /// surely wasn't started through Geçit: how long before. None when it
+    /// isn't so, or when that couldn't be told.
+    fn discord_early(&self, d: &system::Discord) -> Option<std::time::Duration> {
+        if !self.proxy_on.load(Ordering::Relaxed) {
+            return None;
         }
-        if let Some((at, before)) = self.discord_checked.lock().unwrap().get(d.name) {
-            if *at == started {
-                return *before;
+        let applied = (*self.proxy_applied_at.lock().unwrap())?;
+        let started = system::oldest_start(d.exe)?;
+        let early = applied.duration_since(started).ok().filter(|e| !e.is_zero())?;
+        let cached = self.discord_checked.lock().unwrap().get(d.name).filter(|(at, _)| *at == started).map(|(_, w)| *w);
+        let with_proxy = match cached {
+            Some(w) => w,
+            None => {
+                let w = system::started_with_proxy(d.exe);
+                // Only an answer is kept: a failed query is asked again.
+                if w.is_some() {
+                    self.discord_checked.lock().unwrap().insert(d.name, (started, w));
+                }
+                w
             }
-        }
-        let before = !system::started_with_proxy(d.exe);
-        self.discord_checked.lock().unwrap().insert(d.name, (started, before));
-        before
+        };
+        (with_proxy == Some(false)).then_some(early)
+    }
+
+    /// The sign-in race only: a Discord that opened at most two minutes
+    /// before Geçit applied the setting (an older one may well work, through
+    /// a Geçit that ran before; that's only shown, never closed by itself).
+    pub fn discord_lost_race(&self, d: &system::Discord) -> bool {
+        self.discord_early(d).is_some_and(|e| e <= std::time::Duration::from_secs(120))
     }
 
     pub fn restart_discord(&self, name: &str) -> Result<(), String> {

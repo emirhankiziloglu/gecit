@@ -240,7 +240,7 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
               </Button>
             }
           >
-            {t('{name} Geçit’ten önce açılmış, bu yüzden engeli aşamıyor.', '{name} was opened before Geçit, so it can’t get past the block.', { name: d.name })}
+            {t('{name} Geçit’ten önce açılmış. Bağlanamıyorsa Geçit ile yeniden başlat.', '{name} was opened before Geçit. If it can’t connect, restart it through Geçit.', { name: d.name })}
           </Alert>
         ))}
 

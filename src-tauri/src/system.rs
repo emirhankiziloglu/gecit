@@ -279,12 +279,20 @@ mod imp {
         std::thread::sleep(std::time::Duration::from_millis(800));
         let proxy = format!("http://127.0.0.1:{port}");
         let args = if in_tray { format!("--proxy-server={proxy} --start-inactive") } else { format!("--proxy-server={proxy}") };
-        hidden(std::process::Command::new(d.dir.join("Update.exe")).args(["--processStart", d.exe, "--process-start-args", &args]))
-        .env("HTTPS_PROXY", &proxy)
-        .env("HTTP_PROXY", &proxy)
-        .env("ALL_PROXY", &proxy)
-        .env("NO_PROXY", "localhost,127.0.0.1")
-        .spawn()?;
+        // Closed now: it must come back, so a failed start is tried once more.
+        let start = || {
+            hidden(std::process::Command::new(d.dir.join("Update.exe")).args(["--processStart", d.exe, "--process-start-args", &args]))
+                .env("HTTPS_PROXY", &proxy)
+                .env("HTTP_PROXY", &proxy)
+                .env("ALL_PROXY", &proxy)
+                .env("NO_PROXY", "localhost,127.0.0.1")
+                .spawn()
+        };
+        if start().is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        start()?;
         Ok(())
     }
 
@@ -327,12 +335,16 @@ mod imp {
     }
 
     /// Whether a running `exe` was started with Geçit as its proxy (by
-    /// "Restart with Geçit": `--proxy-server` on its command line).
-    pub fn started_with_proxy(exe: &str) -> bool {
-        let script = format!("(Get-CimInstance Win32_Process -Filter \"Name='{exe}'\" | Where-Object {{ $_.CommandLine -like '*--proxy-server=http://127.0.0.1:*' }} | Measure-Object).Count");
-        hidden(std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &script]))
-            .output()
-            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<u32>().is_ok_and(|n| n > 0))
+    /// "Restart with Geçit": `--proxy-server` on its command line). None:
+    /// couldn't tell (then nothing is done about it).
+    pub fn started_with_proxy(exe: &str) -> Option<bool> {
+        // A failing query must fail (exit 1), not count nothing.
+        let script = format!("try {{ $p = @(Get-CimInstance Win32_Process -Filter \"Name='{exe}'\" -ErrorAction Stop); if ($p.Count -eq 0) {{ exit 1 }}; @($p | Where-Object {{ $_.CommandLine -like '*--proxy-server=http://127.0.0.1:*' }}).Count }} catch {{ exit 1 }}");
+        let out = super::output_within(hidden(std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &script])), std::time::Duration::from_secs(10)).ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        String::from_utf8_lossy(&out.stdout).trim().parse::<u32>().ok().map(|n| n > 0)
     }
 
     // ---- Cloudflare WARP ----
@@ -586,8 +598,8 @@ mod imp {
     pub fn oldest_start(_: &str) -> Option<std::time::SystemTime> {
         None
     }
-    pub fn started_with_proxy(_: &str) -> bool {
-        false
+    pub fn started_with_proxy(_: &str) -> Option<bool> {
+        None
     }
 
     // ---- Cloudflare WARP ----
@@ -739,8 +751,8 @@ mod imp {
     pub fn oldest_start(_: &str) -> Option<std::time::SystemTime> {
         None
     }
-    pub fn started_with_proxy(_: &str) -> bool {
-        false
+    pub fn started_with_proxy(_: &str) -> Option<bool> {
+        None
     }
     pub fn autostart() -> bool {
         false
