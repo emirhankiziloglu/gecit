@@ -210,6 +210,40 @@ fn restart_early_discord(app: AppHandle, core: Arc<Core>) {
     });
 }
 
+/// Notices the PC moving to another network: every 3 s the route to the
+/// internet is looked at (a socket call, nothing sent); a change that holds
+/// for two looks in a row (6 s, so a blip or a network still coming up
+/// doesn't count) has Geçit test the methods again. Going offline isn't a
+/// change by itself; coming back on a different network is.
+fn watch_network(core: Arc<Core>) {
+    std::thread::spawn(move || {
+        let mut known = crate::system::network_fingerprint();
+        let mut pending: Option<(String, u32)> = None;
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            let Some(now) = crate::system::network_fingerprint() else {
+                pending = None;
+                continue;
+            };
+            if known.as_deref() == Some(now.as_str()) {
+                pending = None;
+                continue;
+            }
+            let seen = match &pending {
+                Some((p, n)) if *p == now => n + 1,
+                _ => 1,
+            };
+            if seen >= 2 {
+                core.network_changed(known.as_deref().unwrap_or("offline"), &now);
+                known = Some(now);
+                pending = None;
+            } else {
+                pending = Some((now, seen));
+            }
+        }
+    });
+}
+
 /// With the setting on: a look for a newer version shortly after start,
 /// then every 12 hours.
 fn check_for_updates_now_and_then(core: Arc<Core>) {
@@ -294,6 +328,7 @@ pub fn run(minimized: bool) {
                 core.run_probe(true);
             }
             check_for_updates_now_and_then(core.inner().clone());
+            watch_network(core.inner().clone());
             // warp-cli can be slow: the window doesn't wait for it.
             let handle = app.handle().clone();
             refresh_tray(&handle);

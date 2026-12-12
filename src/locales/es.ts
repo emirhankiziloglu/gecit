@@ -339,6 +339,7 @@ const es: Record<string, string> = {
   "Blocked; only “{method}” opens it": "Bloqueado; solo lo abre «{method}»",
   "Switch to this method and Geçit opens this site.": "Cambia a este método y Geçit abrirá el sitio.",
   "Other sites connect directly; only unencrypted http:// addresses go through Geçit, to be upgraded to HTTPS.": "Los demás sitios se conectan directamente; solo las direcciones http:// sin cifrar pasan por Geçit para usar HTTPS.",
+  "Network changed, tested again": "La red cambió, se probó de nuevo",
 };
 
 export default es;

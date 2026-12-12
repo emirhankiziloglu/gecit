@@ -78,6 +78,20 @@ pub fn poisoned(ip: &IpAddr) -> bool {
     }
 }
 
+/// After a network change: every name is asked again, and "DoH is out" is
+/// forgotten. The addresses stay as last-known ones, for when DoH can't be
+/// reached on the new network either.
+pub fn forget() {
+    let now = Instant::now();
+    let mut c = cache().lock().unwrap_or_else(|e| e.into_inner());
+    for (_, until) in c.names.values_mut() {
+        if *until > now {
+            *until = now;
+        }
+    }
+    c.rest_until = None;
+}
+
 /// `host`'s addresses on `port`.
 pub async fn resolve(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
     if let Ok(ip) = host.trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>() {

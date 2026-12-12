@@ -339,6 +339,7 @@ const ru: Record<string, string> = {
   "Blocked; only “{method}” opens it": "Заблокирован; открывает только «{method}»",
   "Switch to this method and Geçit opens this site.": "Переключитесь на этот метод, и Geçit откроет сайт.",
   "Other sites connect directly; only unencrypted http:// addresses go through Geçit, to be upgraded to HTTPS.": "Остальные сайты подключаются напрямую; через Geçit идут только незашифрованные адреса http://, чтобы перейти на HTTPS.",
+  "Network changed, tested again": "Сеть сменилась, проверено заново",
 };
 
 export default ru;

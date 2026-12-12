@@ -214,6 +214,8 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
                 <Stack direction="row" sx={{ alignItems: 'center', gap: 1.5, pt: 1.5, flexWrap: 'wrap' }}>
                   <Typography variant="body2" sx={{ color: 'text.secondary', flex: 1, minWidth: 220 }}>
                     {probe.at ? `${t('Son test', 'Last test')}: ${formatAgo(probe.at, lang)}` : ''}
+                    {state.network_changed_at != null && Date.now() - state.network_changed_at < 30 * 60_000 &&
+                      ` · ${t('Ağ değişti, yeniden test edildi', 'Network changed, tested again')} (${formatAgo(state.network_changed_at, lang)})`}
                     {recent && discordSeen != null && ` · ${t('Son Discord trafiği Geçit’ten geçti', 'Discord traffic last went through Geçit')} ${formatAgo(discordSeen, lang)}`}
                   </Typography>
                   {tone === 'success' && (

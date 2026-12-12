@@ -26,6 +26,8 @@ pub struct Core {
     /// The last answer to "did this Discord start before Geçit?", by the
     /// time its oldest process started (asking costs a PowerShell run).
     discord_checked: Mutex<std::collections::HashMap<&'static str, (std::time::SystemTime, Option<bool>)>>,
+    /// When Geçit last saw the network change (ms since the epoch; 0: not yet).
+    network_changed_at: AtomicU64,
 }
 
 #[derive(Default)]
@@ -63,6 +65,8 @@ pub struct State {
     default_domains: Vec<String>,
     pac_url: String,
     discord_restarted_at: Option<u64>,
+    /// When the network last changed (and the methods were tested again).
+    network_changed_at: Option<u64>,
     stats: StatsView,
     probe: ProbeView,
 }
@@ -130,6 +134,11 @@ pub struct DiscordView {
     before_gecit: bool,
 }
 
+/// Network changes seen; a strategy test started on an older one is redone.
+static NETWORK_GEN: AtomicU64 = AtomicU64::new(0);
+/// A network change asked for the next test's result to be applied.
+static RETEST_APPLIES: AtomicBool = AtomicBool::new(false);
+
 /// Strategy choices made by hand: a strategy test started before one
 /// doesn't apply its result.
 static MANUAL_PICKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -157,6 +166,7 @@ impl Core {
             discord_restarted_at: AtomicU64::new(0),
             proxy_applied_at: Mutex::new(None),
             discord_checked: Mutex::new(Default::default()),
+            network_changed_at: AtomicU64::new(0),
         })
     }
 
@@ -193,6 +203,7 @@ impl Core {
             domains: cfg.domains.clone(),
             excluded: cfg.excluded.clone(),
             discord_restarted_at: Some(self.discord_restarted_at.load(Ordering::Relaxed)).filter(|t| *t > 0),
+            network_changed_at: Some(self.network_changed_at.load(Ordering::Relaxed)).filter(|t| *t > 0),
             default_domains: crate::config::DEFAULT_DOMAINS.iter().map(|d| d.to_string()).collect(),
             stats: StatsView {
                 total: s.total.load(Ordering::Relaxed),
@@ -322,6 +333,26 @@ impl Core {
         Ok(())
     }
 
+    /// Another network (Wi-Fi to a phone's hotspot, a cable, WARP, back
+    /// online after sleep): its filter may want another way. What was learned
+    /// on the last one goes, and the methods are tested again (and the best
+    /// one taken, with automatic choice on).
+    pub fn network_changed(&self, from: &str, to: &str) {
+        log::info!("network changed ({from} → {to}); testing the methods again");
+        self.network_changed_at.store(now_ms(), Ordering::Relaxed);
+        doh::forget();
+        crate::engine::forget_learned_ways();
+        let auto = self.cfg.lock().unwrap().auto_strategy;
+        // A test under way (on the old network) sees this and starts over.
+        NETWORK_GEN.fetch_add(1, Ordering::SeqCst);
+        if auto {
+            RETEST_APPLIES.store(true, Ordering::SeqCst);
+        }
+        if self.running() {
+            self.run_probe(auto);
+        }
+    }
+
     /// Test the strategies on a thread of its own; with `apply`, switch to
     /// the best one.
     pub fn run_probe(&self, apply: bool) {
@@ -336,7 +367,18 @@ impl Core {
         let picks = MANUAL_PICKS.load(Ordering::SeqCst);
         std::thread::spawn(move || {
             let hosts: Vec<String> = crate::engine::probe::TEST_HOSTS.iter().map(|h| h.to_string()).collect();
-            let report = crate::engine::probe::run(&hosts);
+            let mut apply = apply;
+            // The network changed while testing: that result is the old
+            // network's; again (applied if the change asked for it).
+            let report = loop {
+                let generation = NETWORK_GEN.load(Ordering::SeqCst);
+                let report = crate::engine::probe::run(&hosts);
+                if NETWORK_GEN.load(Ordering::SeqCst) == generation {
+                    break report;
+                }
+                apply |= RETEST_APPLIES.swap(false, Ordering::SeqCst);
+            };
+            RETEST_APPLIES.store(false, Ordering::SeqCst);
             log::info!("strategy test: blocked={} best={:?}", report.blocked, report.best.map(Strategy::label));
             if apply {
                 if let Some(best) = report.best {

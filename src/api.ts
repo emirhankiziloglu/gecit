@@ -61,6 +61,8 @@ export interface GecitState {
   pac_url: string;
   /** When Discord was last started through Geçit (ms), if it was. */
   discord_restarted_at: number | null;
+  /** When the network last changed (the methods were tested again then). */
+  network_changed_at: number | null;
   stats: { total: number; active: number; failed: number; up: number; down: number; hosts: HostStat[] };
   probe: {
     running: boolean;
@@ -170,7 +172,7 @@ export function useGecit(ms = 1000) {
 
 const now = Date.now();
 const mockState: GecitState = {
-  version: '0.10.3',
+  version: '0.10.4',
   platform: 'windows',
   running: true,
   port: 10801,
@@ -186,12 +188,13 @@ const mockState: GecitState = {
   close_to_tray: true,
   auto_update: true,
   restart_discord_at_start: true,
-  update: { status: 'idle', latest: '0.10.4', page: 'https://github.com/emirhankiziloglu/gecit/releases/latest', progress: null, error: null, checked_at: now - 60_000, can_install: true },
+  update: { status: 'idle', latest: '0.10.5', page: 'https://github.com/emirhankiziloglu/gecit/releases/latest', progress: null, error: null, checked_at: now - 60_000, can_install: true },
   language: 'tr',
   theme: 'system',
   domains: ['discord.com', 'discordapp.com', 'discordapp.net', 'discord.gg', 'discord.media', 'discordcdn.com', 'roblox.com', 'rbxcdn.com', 'wattpad.com'],
   excluded: ['isbank.com.tr'],
   discord_restarted_at: now - 300_000,
+  network_changed_at: now - 90_000,
   default_domains: ['discord.com', 'discordapp.com', 'discordapp.net', 'discord.gg', 'discord.media', 'discordcdn.com', 'discord.dev', 'discord.new', 'discord.gift', 'discordstatus.com', 'dis.gd', 'roblox.com', 'rbxcdn.com', 'rbx.com', 'wattpad.com'],
   pac_url: 'http://127.0.0.1:10801/gecit.pac?v=f5c1be20',
   stats: {

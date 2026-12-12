@@ -27,6 +27,31 @@ fn output_within(cmd: &mut std::process::Command, limit: std::time::Duration) ->
     }
 }
 
+/// Which network this PC is on, roughly: the local addresses the system
+/// would send from to reach the internet (IPv4, and the IPv6 /64 prefix, as
+/// the rest of an IPv6 address changes by itself every few hours). No
+/// packet is sent: connecting a UDP socket only picks the route. None:
+/// offline.
+pub fn network_fingerprint() -> Option<String> {
+    use std::net::{IpAddr, UdpSocket};
+    let via = |bind: &str, to: &str| UdpSocket::bind(bind).and_then(|s| s.connect(to).and_then(|_| s.local_addr())).ok().map(|a| a.ip());
+    let v4 = via("0.0.0.0:0", "1.1.1.1:53").filter(|ip| !ip.is_unspecified());
+    let v6 = via("[::]:0", "[2606:4700:4700::1111]:53").and_then(|ip| match ip {
+        IpAddr::V6(v6) if !v6.is_unspecified() => {
+            let s = v6.segments();
+            Some(format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3]))
+        }
+        _ => None,
+    });
+    // IPv4 decides when there is any (the test and most traffic use it); an
+    // IPv6 route coming and going on the same IPv4 network isn't a new network.
+    match (v4, v6) {
+        (Some(v4), _) => Some(v4.to_string()),
+        (None, Some(v6)) => Some(v6),
+        (None, None) => None,
+    }
+}
+
 /// How long warp-cli gets.
 #[allow(dead_code)]
 const WARP_LIMIT: std::time::Duration = std::time::Duration::from_secs(15);
