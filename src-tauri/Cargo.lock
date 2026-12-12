@@ -1261,7 +1261,7 @@ dependencies = [
 
 [[package]]
 name = "gecit"
-version = "0.10.5"
+version = "0.10.6"
 dependencies = [
  "env_logger",
  "log",

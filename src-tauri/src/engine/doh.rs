@@ -142,10 +142,86 @@ pub fn forget() {
     c.rest_until = None;
 }
 
+// ---- The hosts file ----
+//
+// DoH never reads the hosts file, so without this a name the user (or a
+// program) pinned there would be looked up anew through Geçit: a block
+// (`0.0.0.0 telemetry.example`) undone, a local name lost. Its entries win,
+// as they would without Geçit.
+
+fn hosts_path() -> std::path::PathBuf {
+    if cfg!(windows) {
+        let root = std::env::var_os("SystemRoot").map_or_else(|| std::path::PathBuf::from(r"C:\Windows"), std::path::PathBuf::from);
+        root.join(r"System32\drivers\etc\hosts")
+    } else {
+        std::path::PathBuf::from("/etc/hosts")
+    }
+}
+
+/// Whether `name` is in the hosts file.
+pub fn in_hosts_file(name: &str) -> bool {
+    hosts_entry(name).is_some()
+}
+
+/// The hosts file's names and addresses, read again when it changes.
+fn hosts_entry(name: &str) -> Option<Vec<IpAddr>> {
+    struct Hosts {
+        modified: Option<std::time::SystemTime>,
+        checked: Option<Instant>,
+        read: Option<Instant>,
+        names: HashMap<String, Vec<IpAddr>>,
+    }
+    static H: OnceLock<Mutex<Hosts>> = OnceLock::new();
+    let mut h = H.get_or_init(|| Mutex::new(Hosts { modified: None, checked: None, read: None, names: HashMap::new() })).lock().unwrap_or_else(|e| e.into_inner());
+    // A look at its date at most every 5 s; read when it changed, and every
+    // minute anyway (a date can stay the same through an edit).
+    if h.checked.map_or(true, |c| c.elapsed() > Duration::from_secs(5)) {
+        h.checked = Some(Instant::now());
+        let path = hosts_path();
+        let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+        if modified != h.modified || h.read.map_or(true, |r| r.elapsed() > Duration::from_secs(60)) {
+            // Unreadable now (in use, say): the last good copy stays, and
+            // it's tried again next time.
+            if let Ok(bytes) = std::fs::read(&path) {
+                h.names = parse_hosts(&String::from_utf8_lossy(&bytes));
+                h.modified = modified;
+                h.read = Some(Instant::now());
+            }
+        }
+    }
+    h.names.get(&name.trim_end_matches('.').to_ascii_lowercase()).cloned()
+}
+
+fn parse_hosts(text: &str) -> HashMap<String, Vec<IpAddr>> {
+    let mut names: HashMap<String, Vec<IpAddr>> = HashMap::new();
+    for line in text.lines() {
+        let line = line.split('#').next().unwrap_or_default();
+        let mut words = line.split_whitespace();
+        // A scoped IPv6 address (fe80::1%lo0) is no use through a proxy: skipped.
+        let Some(ip) = words.next().and_then(|w| w.parse::<IpAddr>().ok()) else { continue };
+        for name in words {
+            names.entry(name.to_ascii_lowercase()).or_default().push(ip);
+        }
+    }
+    names
+}
+
 /// `host`'s addresses on `port`.
 pub async fn resolve(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
     if let Ok(ip) = host.trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>() {
         return Ok(vec![SocketAddr::new(ip, port)]);
+    }
+    if let Some(ips) = hosts_entry(host) {
+        // Blocked there (0.0.0.0, ::): it stays blocked through Geçit too.
+        // 127.0.0.1 is a local name (a developer's site, say): it connects.
+        let unspecified = |ip: &IpAddr| match ip {
+            IpAddr::V4(v4) => v4.is_unspecified(),
+            IpAddr::V6(v6) => v6.is_unspecified() || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_unspecified()),
+        };
+        if ips.iter().all(unspecified) {
+            return Err(io::Error::new(io::ErrorKind::NotFound, format!("{host} is blocked in the hosts file")));
+        }
+        return Ok(ips.into_iter().map(|ip| SocketAddr::new(ip, port)).collect());
     }
     // DoH turned off: the system's DNS, not what DoH said before.
     if !ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
@@ -270,6 +346,15 @@ async fn ask(client: &reqwest::Client, url: &str, name: &str) -> Option<(Vec<IpA
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hosts_file_lines() {
+        let h = parse_hosts("# comment\n0.0.0.0 adobe.io  cc-api.adobe.io # blocked\n192.168.1.5 nas.home\n::1 localhost\n\nnot-an-ip name\n");
+        assert_eq!(h.get("adobe.io"), Some(&vec!["0.0.0.0".parse().unwrap()]));
+        assert_eq!(h.get("cc-api.adobe.io"), Some(&vec!["0.0.0.0".parse().unwrap()]));
+        assert_eq!(h.get("nas.home"), Some(&vec!["192.168.1.5".parse().unwrap()]));
+        assert!(h.get("name").is_none());
+    }
 
     #[test]
     fn block_pages_are_poisoned() {

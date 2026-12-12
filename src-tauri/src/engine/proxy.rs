@@ -347,18 +347,21 @@ fn http_request_head(data: &[u8]) -> Option<usize> {
 /// A connection to `host:port`, the name looked up over DoH. `turn`: which
 /// try this is; each starts at the next address.
 async fn connect(host: &str, port: u16, stats: &Stats, turn: usize, live: &Arc<RwLock<Live>>) -> io::Result<TcpStream> {
-    let mut addrs = doh::resolve(host, port).await.inspect_err(|_| {
+    let mut addrs = doh::resolve(host, port).await.inspect_err(|e| {
         stats.failed.fetch_add(1, Ordering::Relaxed);
+        note_failure(host, e);
     })?;
     // A name pointing at this PC or the home network: a website could use
     // that to reach the modem's page through Geçit, past the browser's
     // guard against it. Asked for by address, or excluded by the user, fine.
     let literal = host.trim_start_matches('[').trim_end_matches(']').parse::<std::net::IpAddr>().is_ok();
-    if !literal && !live.read().unwrap_or_else(|e| e.into_inner()).excluded(host) {
+    // A name the user pinned in the hosts file is theirs to point anywhere.
+    if !literal && !doh::in_hosts_file(host) && !live.read().unwrap_or_else(|e| e.into_inner()).excluded(host) {
         let before = addrs.len();
         addrs.retain(|a| !local_address(&a.ip()));
         if addrs.is_empty() && before > 0 {
             stats.failed.fetch_add(1, Ordering::Relaxed);
+            note_failure(host, &io::Error::other("points at a local network address; refused"));
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 format!("{host} points at a local network address; add it to Geçit's “Keep out of Geçit” list to open it"),
@@ -378,7 +381,25 @@ async fn connect(host: &str, port: u16, stats: &Stats, turn: usize, live: &Arc<R
         }
     }
     stats.failed.fetch_add(1, Ordering::Relaxed);
-    Err(last.unwrap_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("no address for {host}"))))
+    let e = last.unwrap_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("no address for {host}")));
+    note_failure(host, &e);
+    Err(e)
+}
+
+/// A failed connection in the log, once per site every 10 minutes (the
+/// dashboard only counts them).
+fn note_failure(host: &str, e: &io::Error) {
+    static SEEN: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
+    let mut seen = SEEN.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    // Many sites failing at once (a blocklist): start over rather than scan.
+    if seen.len() >= 1024 {
+        seen.clear();
+    }
+    if seen.get(host).is_some_and(|at| at.elapsed() < Duration::from_secs(600)) {
+        return;
+    }
+    seen.insert(host.to_string(), Instant::now());
+    log::info!("{host}: couldn't connect ({e})");
 }
 
 /// This PC, the home network, or a link-local address.

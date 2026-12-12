@@ -259,7 +259,8 @@ test eder. Durum sayfasında "Ağ değişti, yeniden test edildi" yazar.
 **Güvenlik.** Geçit yalnızca bu bilgisayardan gelen bağlantıları kabul eder. Ad üzerinden ev ağındaki
 adreslere (modem sayfası gibi) bağlanmaz: kötü niyetli bir site bu yolla tarayıcının korumasını aşmaya
 çalışabilirdi. Böyle bir adı açman gerekirse Siteler → **Geçit'ten geçmesin** listesine ekle. PAC dosyası
-yalnızca bu bilgisayarın kendi adlarıyla istenince verilir.
+yalnızca bu bilgisayarın kendi adlarıyla istenince verilir. `hosts` dosyasındaki kayıtlar Geçit'ten geçerken de
+geçerlidir: orada `0.0.0.0` ile engellediğin adlar engelli kalır, kendi yazdığın yerel adlar çalışır.
 
 **Bilinen sınırlar.** Şirket ağı gibi internete yalnızca kendi proxy'siyle çıkılan yerlerde Geçit o proxy'yi
 kullanmaz; orada sistem proxy'sini kapat. "Discord'u Geçit ile yeniden başlat" ile açılan Discord, Geçit
@@ -336,6 +337,8 @@ small Rust program: no services, drivers, DLL injection or administrator rights.
   updates") is restarted through Geçit, in the tray; opened by hand, Geçit only offers it.
 - Tests the methods again when the network changes (Wi-Fi, a phone's hotspot, a cable, WARP, waking up
   elsewhere), forgetting what it learned on the old one.
+- Respects the hosts file (DoH never reads it): a name blocked there with 0.0.0.0 stays blocked through
+  Geçit, a name pinned to a local address keeps working.
 - Doesn't connect to this PC or the home network through a name (a website could use that to reach the
   modem past the browser's guard); the PAC file is served only under this PC's own names.
 - A diagnostic report to paste when asking for help (Settings → Troubleshooting, or `gecit --report`):
