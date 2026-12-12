@@ -102,6 +102,13 @@ async fn test_site(core: CoreState<'_>, site: String) -> Result<crate::service::
     tauri::async_runtime::spawn_blocking(move || core.test_site(&site)).await.map_err(|e| e.to_string())?
 }
 
+/// A few seconds (it tests the methods): off the window's thread.
+#[tauri::command]
+async fn diagnostics(core: CoreState<'_>) -> Result<String, String> {
+    let core = core.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || core.diagnostics()).await.map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn restore_proxy(core: CoreState) -> Result<(), String> {
     core.stop()?;
@@ -264,7 +271,7 @@ pub fn run(minimized: bool) {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_window(app)))
         .manage(core.clone())
-        .invoke_handler(tauri::generate_handler![get_state, start, stop, set_setting, run_probe, get_discord, restart_discord, restore_proxy, open_logs, open_url, set_title_bar, get_warp, set_warp, quit, check_update, install_update, test_site])
+        .invoke_handler(tauri::generate_handler![get_state, start, stop, set_setting, run_probe, get_discord, restart_discord, restore_proxy, open_logs, open_url, set_title_bar, get_warp, set_warp, quit, check_update, install_update, test_site, diagnostics])
         .setup(move |app| {
             let show = MenuItem::with_id(app, "show", t("Geçit'i aç", "Open Geçit"), true, None::<&str>)?;
             let toggle = MenuItem::with_id(app, "toggle", t("Durdur", "Stop"), true, None::<&str>)?;

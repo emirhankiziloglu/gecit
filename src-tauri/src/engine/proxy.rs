@@ -660,6 +660,23 @@ fn learn(key: &str, worked: Strategy, chosen: Strategy) {
     }
 }
 
+/// The ways learned and still in use, counted per way (no sites).
+pub fn learned_counts() -> Vec<(Strategy, usize)> {
+    let now = Instant::now();
+    let ways = learned_ways().lock().unwrap_or_else(|e| e.into_inner());
+    let mut counts: Vec<(Strategy, usize)> = Vec::new();
+    for (s, until) in ways.values() {
+        if *until > now {
+            match counts.iter_mut().find(|(x, _)| x == s) {
+                Some((_, n)) => *n += 1,
+                None => counts.push((*s, 1)),
+            }
+        }
+    }
+    counts.sort_by(|a, b| b.1.cmp(&a.1));
+    counts
+}
+
 /// Everything learned goes (the strategy was changed).
 pub fn forget_learned_ways() {
     learned_ways().lock().unwrap_or_else(|e| e.into_inner()).clear();

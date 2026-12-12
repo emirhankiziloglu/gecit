@@ -7,6 +7,7 @@ import { formatAgo, LANGUAGES, useLang, useT } from '../i18n';
 import { useUpdateText } from '../UpdateBanner';
 import { PageHeader, Section, SettingRow, SwitchRow } from '../kit';
 import MethodSection from './Method';
+import DiagnosticsDialog from '../DiagnosticsDialog';
 
 const REPO = 'https://github.com/emirhankiziloglu/gecit';
 
@@ -18,6 +19,7 @@ export default function Settings({ state, refresh }: PageProps) {
   const u = state.update;
   const updating = u.status === 'downloading' || u.status === 'installing';
   const [port, setPort] = useState(String(state.port));
+  const [report, setReport] = useState(false);
   useEffect(() => setPort(String(state.port)), [state.port]);
   const portNumber = Number(port);
   const portValid = Number.isInteger(portNumber) && portNumber >= 1024 && portNumber <= 65535;
@@ -210,6 +212,18 @@ export default function Settings({ state, refresh }: PageProps) {
 
         <Section title={t('Sorun giderme', 'Troubleshooting')}>
           <SettingRow
+            title={t('Tanılama raporu', 'Diagnostic report')}
+            description={t(
+              'Bir şey çalışmıyorsa bunu oluşturup yardım isterken yapıştır. Ziyaret ettiğin siteler ve IP adresin raporda yok.',
+              'If something doesn’t work, make this and paste it when asking for help. The sites you visit and your IP address aren’t in it.',
+            )}
+            control={
+              <Button variant="outlined" onClick={() => setReport(true)}>
+                {t('Rapor oluştur', 'Make the report')}
+              </Button>
+            }
+          />
+          <SettingRow
             title={t('Kayıtlar', 'Logs')}
             description={t('Geçit’in kayıt dosyası ve ayarları. Bir sorun bildirirken bunları da eklersen işimize yarar.', 'Geçit’s log file and settings. Attach them when you report a problem.')}
             control={
@@ -251,6 +265,7 @@ export default function Settings({ state, refresh }: PageProps) {
         </Section>
 
       </Stack>
+      <DiagnosticsDialog open={report} onClose={() => setReport(false)} />
     </>
   );
 }

@@ -4,6 +4,7 @@
 //! administrator rights. See README.md.
 
 mod config;
+mod diag;
 mod service;
 mod engine;
 mod gui;
@@ -25,6 +26,7 @@ USAGE:
   gecit --restore-proxy       put Windows' proxy setting back (after a crash)
   gecit --warp on|off|status  connect or disconnect Cloudflare WARP (the installed client)
   gecit --update              download and install the latest version, if it's newer
+  gecit --report              a diagnostic report to paste when asking for help (no sites, no IP)
 
 STRATEGIES: tlsrec-sni (default), tlsrec-sni-one-segment, tlsrec-multi, tcp-sni, none
 
@@ -47,7 +49,7 @@ fn main() {
         return;
     }
 
-    if has("--help") || has("-h") || has("--check") || has("--serve") || has("--restore-proxy") || has("--warp") || has("--update") {
+    if has("--help") || has("-h") || has("--check") || has("--serve") || has("--restore-proxy") || has("--warp") || has("--update") || has("--report") {
         attach_console();
         init_log(true);
         if has("--help") || has("-h") {
@@ -78,6 +80,26 @@ fn main() {
             } else {
                 println!("Cloudflare WARP isn't installed: https://one.one.one.one/");
             }
+        } else if has("--report") {
+            // The same report as Settings → Troubleshooting, for the console
+            // (Geçit itself not running in this process).
+            let report = service::Core::new().diagnostics();
+            // This process isn't the Geçit that may be running; say which is.
+            let running = gecit_answers(config::Config::load().port);
+            let report = if running {
+                // This process's proxy setting and session say nothing about
+                // the window's: left out (Settings → Troubleshooting has them).
+                report
+                    .replacen("Geçit: stopped · system proxy off · ", "Geçit: running (in the window; this report is from the console) · ", 1)
+                    .lines()
+                    .filter(|l| !l.starts_with("This session:") && !l.starts_with("Needed another way:"))
+                    .map(|l| format!("{l}
+"))
+                    .collect::<String>()
+            } else {
+                report.replacen("Geçit: stopped", "Geçit: not running", 1)
+            };
+            print!("{report}");
         } else if has("--update") {
             update_now();
         } else if has("--restore-proxy") && has("--at-sign-in") {

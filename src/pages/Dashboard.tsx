@@ -30,6 +30,7 @@ import type { PageProps } from '../App';
 import { useNotify } from '../App';
 import { formatAgo, formatBytes, formatNumber, strategyText, useLang, useT } from '../i18n';
 import { IconBox, PageHeader, StatusBadge } from '../kit';
+import DiagnosticsDialog from '../DiagnosticsDialog';
 
 const HOST_NAMES: Record<string, { tr: string; en: string }> = {
   'discord.com': { tr: 'Discord API ve web', en: 'Discord API and web' },
@@ -53,6 +54,7 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
   const [busy, setBusy] = useState(false);
   const [details, setDetails] = useState(false);
   const [search, setSearch] = useState('');
+  const [report, setReport] = useState(false);
   const { probe, stats } = state;
 
   // A Discord opened before Geçit didn't read the proxy setting.
@@ -182,6 +184,11 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
                 <Typography sx={{ color: 'text.secondary', mt: 0.5 }}>{detail}</Typography>
               </Box>
               <Stack direction="row" sx={{ gap: 1, alignItems: 'center' }}>
+                {tone === 'danger' && state.running && (
+                  <Button variant="text" onClick={() => setReport(true)}>
+                    {t('Tanılama raporu', 'Diagnostic report')}
+                  </Button>
+                )}
                 {action}
                 {state.running && !state.error && (
                   <Button variant="outlined" onClick={() => run(() => api.stop())} disabled={busy}>
@@ -356,6 +363,8 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
             )}
           </Collapse>
         </Card>
+
+        <DiagnosticsDialog open={report} onClose={() => setReport(false)} />
 
         {state.error && (
           <Alert severity="error">

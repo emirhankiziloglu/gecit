@@ -56,6 +56,56 @@ fn doh() -> Option<&'static (tokio::runtime::Runtime, reqwest::Client)> {
     .as_ref()
 }
 
+/// For the diagnostic report: a fresh DoH answer for `name` (not from the
+/// cache), and how long it took. Blocking.
+pub fn ask_now(name: &str) -> Option<(Vec<IpAddr>, Duration)> {
+    let (rt, client) = doh()?;
+    let start = Instant::now();
+    let (ips, _) = rt.block_on(ask_all(client.clone(), name.to_ascii_lowercase()))?;
+    Some((ips, start.elapsed()))
+}
+
+/// A TXT record's text, over DoH (for the ISP's name). Blocking.
+pub fn txt(name: &str) -> Option<String> {
+    let (rt, client) = doh()?;
+    rt.block_on(async {
+        let answer: serde_json::Value = client
+            .get("https://1.1.1.1/dns-query")
+            .query(&[("name", name), ("type", "TXT")])
+            .header("accept", "application/dns-json")
+            // An uncached Team Cymru answer takes Cloudflare ~4 s.
+            .timeout(Duration::from_secs(10))
+            .send()
+            .await
+            .ok()?
+            .json()
+            .await
+            .ok()?;
+        answer["Answer"].as_array()?.iter().find(|a| a["type"].as_u64() == Some(16))?["data"].as_str().map(|d| d.trim_matches('"').to_string())
+    })
+}
+
+/// A small text page fetched directly (not through any proxy). Blocking.
+pub fn fetch_text(url: &str) -> Option<String> {
+    let (rt, client) = doh()?;
+    rt.block_on(async { client.get(url).timeout(Duration::from_secs(10)).send().await.ok()?.error_for_status().ok()?.text().await.ok() })
+}
+
+/// Whether `ip` is a known ISP block page, and whose.
+pub fn block_page(ip: &IpAddr) -> bool {
+    !block_page_owner(ip).is_empty()
+}
+
+pub fn block_page_owner(ip: &IpAddr) -> &'static str {
+    match ip.to_string().as_str() {
+        "195.175.254.2" => "Türk Telekom",
+        "193.192.98.41" => "BTK",
+        "213.14.227.50" => "Turkcell Superonline",
+        "85.29.30.50" => "Vodafone",
+        _ => "",
+    }
+}
+
 /// Whether DoH is used at all (the setting); off: the system's DNS only.
 pub static ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 

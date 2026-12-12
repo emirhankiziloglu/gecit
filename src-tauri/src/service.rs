@@ -143,6 +143,52 @@ static RETEST_APPLIES: AtomicBool = AtomicBool::new(false);
 /// doesn't apply its result.
 static MANUAL_PICKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// The local date and time, "2026-12-12 15:10 UTC+03:00", without a date crate.
+fn chrono_like_now() -> String {
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) as i64;
+    let offset = local_offset_secs();
+    let t = secs + offset;
+    let (days, rem) = (t.div_euclid(86_400), t.rem_euclid(86_400));
+    // Days since 1970-01-01 to a civil date (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02} {:02}:{:02} UTC{}{:02}:{:02}", rem / 3600, rem % 3600 / 60, if offset < 0 { '-' } else { '+' }, offset.abs() / 3600, offset.abs() % 3600 / 60)
+}
+
+/// This PC's offset from UTC in seconds.
+fn local_offset_secs() -> i64 {
+    #[cfg(windows)]
+    {
+        use winreg::enums::HKEY_LOCAL_MACHINE;
+        // Bias is minutes to add to local time to get UTC; ActiveTimeBias includes summer time.
+        winreg::RegKey::predef(HKEY_LOCAL_MACHINE)
+            .open_subkey(r"SYSTEM\CurrentControlSet\Control\TimeZoneInformation")
+            .and_then(|k| k.get_value::<u32, _>("ActiveTimeBias"))
+            .map_or(0, |b| -i64::from(b as i32) * 60)
+    }
+    #[cfg(not(windows))]
+    {
+        std::process::Command::new("/bin/date")
+            .arg("+%z")
+            .output()
+            .ok()
+            .and_then(|o| {
+                let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
+                let sign = if s.starts_with('-') { -1 } else { 1 };
+                let digits = s.trim_start_matches(['+', '-']);
+                Some(sign * (digits.get(0..2)?.parse::<i64>().ok()? * 3600 + digits.get(2..4)?.parse::<i64>().ok()? * 60))
+            })
+            .unwrap_or(0)
+    }
+}
+
 fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
@@ -331,6 +377,75 @@ impl Core {
             *self.proxy_applied_at.lock().unwrap() = None;
         }
         Ok(())
+    }
+
+    /// The diagnostic report (a few seconds: it tests the methods afresh).
+    pub fn diagnostics(&self) -> String {
+        use std::fmt::Write as _;
+        let cfg = self.cfg.lock().unwrap().clone();
+        let strategy = self.live.read().unwrap().strategy;
+        let mut out = String::new();
+        let now = chrono_like_now();
+        let _ = writeln!(out, "Geçit {} diagnostics · {now}", env!("CARGO_PKG_VERSION"));
+        let _ = writeln!(out, "System: {} · {}", crate::diag::os_version(), std::env::consts::ARCH);
+
+        let (isp, warp_seen) = crate::diag::isp();
+        let fp = system::network_fingerprint();
+        let warp = system::warp_status();
+        let _ = writeln!(
+            out,
+            "Network: {} · {} · WARP {}",
+            isp.unwrap_or_else(|| "ISP unknown".into()),
+            match &fp {
+                None => "offline".to_string(),
+                Some(f) if f.contains(':') => "IPv6 only".to_string(),
+                Some(_) => "IPv4".to_string(),
+            },
+            if !warp.installed {
+                "not installed".to_string()
+            } else if warp.connected || warp_seen == Some(true) {
+                "connected".to_string()
+            } else {
+                "off".to_string()
+            }
+        );
+        let _ = writeln!(
+            out,
+            "Geçit: {} · system proxy {} · {} · port {} · DoH {} · HTTPS upgrade {}",
+            if self.running() { "running" } else { "stopped" },
+            if self.proxy_on.load(Ordering::Relaxed) { "on" } else if cfg.system_proxy && self.running() { "NOT applied" } else { "off" },
+            if cfg.route_all { "all sites".to_string() } else { format!("{} listed sites", cfg.domains.len()) },
+            cfg.port,
+            if cfg.doh { "on" } else { "off" },
+            if cfg.https_upgrade { "on" } else { "off" },
+        );
+        let _ = writeln!(out, "Method: {} ({}) · exceptions: {}", strategy.label(), if cfg.auto_strategy { "automatic" } else { "chosen by hand" }, cfg.excluded.len());
+        // Which kind of error, not its text (that can hold details).
+        if let Some(e) = self.error.lock().unwrap().clone() {
+            let kind = if e.starts_with("127.0.0.1:") { "couldn't listen on its port (another program may use it)" } else { "the system proxy setting couldn't be changed" };
+            let _ = writeln!(out, "Error: {kind}");
+        }
+
+        let (doh_answer, system_answer) = crate::diag::dns_check("discord.com");
+        let _ = writeln!(out, "\nDNS for discord.com:\n  DoH: {doh_answer}\n  system DNS: {system_answer}");
+
+        let _ = writeln!(out, "\nTest (each way, Discord's three services):");
+        let hosts: Vec<String> = crate::engine::probe::TEST_HOSTS.iter().map(|h| h.to_string()).collect();
+        let report = crate::engine::probe::run(&hosts);
+        crate::diag::probe_lines(&report, &mut out);
+
+        let _ = writeln!(out, "\nThis session: {} connections, {} failed", self.stats.total.load(Ordering::Relaxed), self.stats.failed.load(Ordering::Relaxed));
+        let _ = writeln!(out, "Needed another way: {}", crate::diag::learned_line(&crate::engine::proxy::learned_counts()));
+        for d in self.discord() {
+            let _ = writeln!(
+                out,
+                "{}: {}{}",
+                d.name,
+                if !d.running { "closed" } else if d.before_gecit { "running, opened before Geçit" } else { "running" },
+                if d.drover { " · SplitWire drover installed" } else { "" }
+            );
+        }
+        out
     }
 
     /// Another network (Wi-Fi to a phone's hotspot, a cable, WARP, back

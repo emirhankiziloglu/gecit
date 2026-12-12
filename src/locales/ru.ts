@@ -340,6 +340,14 @@ const ru: Record<string, string> = {
   "Switch to this method and Geçit opens this site.": "Переключитесь на этот метод, и Geçit откроет сайт.",
   "Other sites connect directly; only unencrypted http:// addresses go through Geçit, to be upgraded to HTTPS.": "Остальные сайты подключаются напрямую; через Geçit идут только незашифрованные адреса http://, чтобы перейти на HTTPS.",
   "Network changed, tested again": "Сеть сменилась, проверено заново",
+  "Diagnostic report": "Диагностический отчёт",
+  "Report copied": "Отчёт скопирован",
+  "Paste this when asking for help. It has how each method does on this connection, DNS and your ISP; not the sites you visit or your IP address.": "Вставьте это, когда просите помощи. Здесь результаты методов на этом подключении, DNS и провайдер; посещаемых сайтов и вашего IP нет.",
+  "Couldn’t make the report: {error}": "Не удалось составить отчёт: {error}",
+  "Trying the methods, a few seconds…": "Пробую методы, несколько секунд…",
+  "If something doesn’t work, make this and paste it when asking for help. The sites you visit and your IP address aren’t in it.": "Если что-то не работает, составьте отчёт и вставьте его, когда просите помощи. Посещаемых сайтов и вашего IP в нём нет.",
+  "Make the report": "Составить отчёт",
+  "Couldn’t copy; you can select the text and copy it": "Не удалось скопировать; выделите текст и скопируйте вручную",
 };
 
 export default ru;

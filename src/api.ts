@@ -132,6 +132,7 @@ export const api = {
   checkUpdate: () => call<void>('check_update'),
   installUpdate: () => call<void>('install_update'),
   testSite: (site: string) => call<SiteTest>('test_site', { site }),
+  diagnostics: () => call<string>('diagnostics'),
 };
 
 /** Discord's domains (as in the preset): traffic to them is Discord's. */
@@ -172,7 +173,7 @@ export function useGecit(ms = 1000) {
 
 const now = Date.now();
 const mockState: GecitState = {
-  version: '0.10.4',
+  version: '0.10.5',
   platform: 'windows',
   running: true,
   port: 10801,
@@ -188,7 +189,7 @@ const mockState: GecitState = {
   close_to_tray: true,
   auto_update: true,
   restart_discord_at_start: true,
-  update: { status: 'idle', latest: '0.10.5', page: 'https://github.com/emirhankiziloglu/gecit/releases/latest', progress: null, error: null, checked_at: now - 60_000, can_install: true },
+  update: { status: 'idle', latest: '0.10.6', page: 'https://github.com/emirhankiziloglu/gecit/releases/latest', progress: null, error: null, checked_at: now - 60_000, can_install: true },
   language: 'tr',
   theme: 'system',
   domains: ['discord.com', 'discordapp.com', 'discordapp.net', 'discord.gg', 'discord.media', 'discordcdn.com', 'roblox.com', 'rbxcdn.com', 'wattpad.com'],
@@ -273,6 +274,23 @@ async function mock<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
         excluded: mockState.excluded.some((d) => site.endsWith(d)),
       } as T;
     }
+    case 'diagnostics':
+      await new Promise((r) => window.setTimeout(r, 1200));
+      return `Geçit 0.10.5 diagnostics · 2026-12-12 15:48 UTC+03:00
+System: Windows 11 25H2 (build 26200) · x86_64
+Network: TTNET - TTNet A.S., TR (AS47331) · IPv4 · WARP off
+Geçit: running · system proxy on · all sites · port 10801 · DoH on · HTTPS upgrade on
+Method: tlsrec-sni (automatic) · exceptions: 0
+
+DNS for discord.com:
+  DoH: 162.159.136.232, 162.159.137.232 (30 ms)
+  system DNS: 195.175.254.2: a block page (Türk Telekom)
+
+Test (each way, Discord's three services):
+  none                     discord.com blocked · gateway.discord.gg blocked · cdn.discordapp.com blocked
+  tlsrec-sni               discord.com ok 56 ms · gateway.discord.gg ok 52 ms · cdn.discordapp.com ok 53 ms
+  → blocked; works: tlsrec-sni
+` as T;
     case 'get_discord':
       return [{ name: 'Discord', path: 'C:\\Users\\you\\AppData\\Local\\Discord', running: true, drover: false, before_gecit: true }] as T;
   }

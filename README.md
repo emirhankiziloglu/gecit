@@ -115,6 +115,7 @@ uygulamada bu adresi kullanabilirsin.
 gecit --check                 bu bağlantıda hangi yöntemin işe yaradığını test eder
 gecit --serve [--port N]      yalnızca proxy'yi çalıştırır (pencere yok)
 gecit --restore-proxy         Windows proxy ayarını geri alır (çökme sonrası)
+gecit --report                tanılama raporu (ziyaret edilen siteler ve IP adresi olmadan)
 gecit --update                yeni sürüm varsa indirir ve kurar
 ```
 
@@ -239,6 +240,12 @@ yanında çalışan küçük bir bekçi ayarı hemen eski hâline getirir. Elekt
 bir sonraki oturum açılışında Geçit başlamazsa ayar 20 saniye içinde geri alınır. Kurulum dosyası açık
 Geçit'i kapatırken de ayarı geri alır. Elle düzeltmek için: `gecit --restore-proxy`.
 
+**Çalışmıyor, nasıl yardım isterim?** Ayarlar → Sorun giderme → **Tanılama raporu**'na bas ve **Kopyala**,
+sonra mesajına yapıştır (ya da komut satırında `gecit --report`). Raporda servis sağlayıcının adı, DNS'in
+engel sayfası verip vermediği, dört yöntemin bu bağlantıdaki sonucu, WARP ve Discord'un durumu var.
+Ziyaret ettiğin siteler ve IP adresin yok. Durum sayfasında Discord'a ulaşılamıyorsa rapor düğmesi orada
+da çıkar.
+
 **Bilgisayar açılınca Discord Geçit'ten önce açılıyor?** Windows oturum açılışında Discord'u ve Geçit'i
 aynı anda başlatır. Discord önce açılırsa proxy ayarını okuyamaz ve "güncellemeler denetleniyor"da kalır.
 Geçit bunu fark edip Discord'u kendi üzerinden, simge durumunda yeniden başlatır (yalnızca oturum
@@ -331,8 +338,11 @@ small Rust program: no services, drivers, DLL injection or administrator rights.
   elsewhere), forgetting what it learned on the old one.
 - Doesn't connect to this PC or the home network through a name (a website could use that to reach the
   modem past the browser's guard); the PAC file is served only under this PC's own names.
+- A diagnostic report to paste when asking for help (Settings → Troubleshooting, or `gecit --report`):
+  the ISP's name, whether its DNS hands out a block page, each method's result, WARP and Discord. No
+  visited site and no IP address in it.
 - `gecit --check`, `gecit --serve`, `gecit --restore-proxy`, `gecit --warp on|off|status`,
-  `gecit --update` for the command line.
+  `gecit --update`, `gecit --report` for the command line.
 
 Voice audio (UDP) goes directly, and blocks on Discord's IP addresses can't be bypassed this way.
 

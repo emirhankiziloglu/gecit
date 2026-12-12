@@ -340,6 +340,14 @@ const es: Record<string, string> = {
   "Switch to this method and Geçit opens this site.": "Cambia a este método y Geçit abrirá el sitio.",
   "Other sites connect directly; only unencrypted http:// addresses go through Geçit, to be upgraded to HTTPS.": "Los demás sitios se conectan directamente; solo las direcciones http:// sin cifrar pasan por Geçit para usar HTTPS.",
   "Network changed, tested again": "La red cambió, se probó de nuevo",
+  "Diagnostic report": "Informe de diagnóstico",
+  "Report copied": "Informe copiado",
+  "Paste this when asking for help. It has how each method does on this connection, DNS and your ISP; not the sites you visit or your IP address.": "Pega esto cuando pidas ayuda. Incluye cómo funciona cada método en esta conexión, el DNS y tu proveedor; no los sitios que visitas ni tu IP.",
+  "Couldn’t make the report: {error}": "No se pudo crear el informe: {error}",
+  "Trying the methods, a few seconds…": "Probando los métodos, unos segundos…",
+  "If something doesn’t work, make this and paste it when asking for help. The sites you visit and your IP address aren’t in it.": "Si algo no funciona, créalo y pégalo al pedir ayuda. No incluye los sitios que visitas ni tu IP.",
+  "Make the report": "Crear el informe",
+  "Couldn’t copy; you can select the text and copy it": "No se pudo copiar; puedes seleccionar el texto y copiarlo",
 };
 
 export default es;
