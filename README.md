@@ -239,6 +239,21 @@ yanında çalışan küçük bir bekçi ayarı hemen eski hâline getirir. Elekt
 bir sonraki oturum açılışında Geçit başlamazsa ayar 20 saniye içinde geri alınır. Kurulum dosyası açık
 Geçit'i kapatırken de ayarı geri alır. Elle düzeltmek için: `gecit --restore-proxy`.
 
+**Bilgisayar açılınca Discord Geçit'ten önce açılıyor?** Windows oturum açılışında Discord'u ve Geçit'i
+aynı anda başlatır. Discord önce açılırsa proxy ayarını okuyamaz ve "güncellemeler denetleniyor"da kalır.
+Geçit bunu fark edip Discord'u kendi üzerinden, simge durumunda yeniden başlatır (yalnızca oturum
+açılışında, Discord Geçit'ten en fazla 2 dakika önce açıldıysa). Geçit'i elle açtığında Discord'u kendisi
+kapatmaz; Durum sayfasında **Geçit ile yeniden başlat** düğmesi çıkar. Ayarlar → Başlangıç'tan kapatılabilir.
+
+**Wi-Fi'dan telefon hotspot'una geçince?** Geçit ağ değişikliğini birkaç saniyede fark eder (WARP'ın açılıp
+kapanması ve uykudan başka bir ağda uyanma dahil), eski ağda öğrendiklerini bırakır ve yöntemleri yeniden
+test eder. Durum sayfasında "Ağ değişti, yeniden test edildi" yazar.
+
+**Güvenlik.** Geçit yalnızca bu bilgisayardan gelen bağlantıları kabul eder. Ad üzerinden ev ağındaki
+adreslere (modem sayfası gibi) bağlanmaz: kötü niyetli bir site bu yolla tarayıcının korumasını aşmaya
+çalışabilirdi. Böyle bir adı açman gerekirse Siteler → **Geçit'ten geçmesin** listesine ekle. PAC dosyası
+yalnızca bu bilgisayarın kendi adlarıyla istenince verilir.
+
 **Bilinen sınırlar.** Şirket ağı gibi internete yalnızca kendi proxy'siyle çıkılan yerlerde Geçit o proxy'yi
 kullanmaz; orada sistem proxy'sini kapat. "Discord'u Geçit ile yeniden başlat" ile açılan Discord, Geçit
 kapatılınca Discord yeniden açılana kadar bağlanamaz. Oyunların ve sesli sohbetin UDP trafiği Geçit'ten
@@ -310,6 +325,12 @@ small Rust program: no services, drivers, DLL injection or administrator rights.
   crashes or is ended from Task Manager, a RunOnce entry does it at the next sign-in after a power cut
   (unless Geçit starts), and the setup does it when it closes a running Geçit. The setting to put back
   is saved before Geçit changes it.
+- At sign-in, a Discord that started before Geçit (so without the proxy setting, stuck at "checking for
+  updates") is restarted through Geçit, in the tray; opened by hand, Geçit only offers it.
+- Tests the methods again when the network changes (Wi-Fi, a phone's hotspot, a cable, WARP, waking up
+  elsewhere), forgetting what it learned on the old one.
+- Doesn't connect to this PC or the home network through a name (a website could use that to reach the
+  modem past the browser's guard); the PAC file is served only under this PC's own names.
 - `gecit --check`, `gecit --serve`, `gecit --restore-proxy`, `gecit --warp on|off|status`,
   `gecit --update` for the command line.
 
