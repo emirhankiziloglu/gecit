@@ -328,6 +328,10 @@ const es: Record<string, string> = {
   "{site} now goes through Geçit": "{site} ahora pasa por Geçit",
   "“{method}” works; switching takes one click.": "«{method}» funciona; cambiar es un clic.",
   "English": "English",
+  "{name} was opened before Geçit, so it can’t get past the block.": "{name} se abrió antes que Geçit, así que no puede evitar el bloqueo.",
+  "Opened before Geçit": "Abierto antes que Geçit",
+  "Restart Discord if it opens before Geçit": "Reiniciar Discord si se abre antes que Geçit",
+  "If Discord opens before Geçit at sign-in, it can’t get past the block. Geçit restarts it through itself, in the tray.": "Si al iniciar sesión Discord se abre antes que Geçit, no puede evitar el bloqueo. Geçit lo reinicia a través de sí mismo, en la bandeja.",
 };
 
 export default es;

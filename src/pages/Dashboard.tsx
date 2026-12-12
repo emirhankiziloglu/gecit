@@ -24,8 +24,8 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { useState, type ReactNode } from 'react';
-import { api, lastDiscordTraffic } from '../api';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { api, lastDiscordTraffic, type DiscordInstall } from '../api';
 import type { PageProps } from '../App';
 import { useNotify } from '../App';
 import { formatAgo, formatBytes, formatNumber, strategyText, useLang, useT } from '../i18n';
@@ -54,6 +54,27 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
   const [details, setDetails] = useState(false);
   const [search, setSearch] = useState('');
   const { probe, stats } = state;
+
+  // A Discord opened before Geçit didn't read the proxy setting.
+  const [early, setEarly] = useState<DiscordInstall[]>([]);
+  const loadDiscord = useCallback(async () => {
+    try {
+      setEarly((await api.discord()).filter((d) => d.before_gecit));
+    } catch {
+      setEarly([]);
+    }
+  }, []);
+  useEffect(() => {
+    void loadDiscord();
+    const id = window.setInterval(loadDiscord, 5000);
+    return () => window.clearInterval(id);
+  }, [loadDiscord]);
+  const restartEarly = (name: string) =>
+    run(async () => {
+      await api.restartDiscord(name);
+      notify(t('{name} Geçit ile açılıyor', '{name} is starting through Geçit', { name }));
+      setEarly((e) => e.filter((d) => d.name !== name));
+    });
 
   const run = async (f: () => Promise<unknown>) => {
     setBusy(true);
@@ -208,6 +229,20 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
             )}
           </CardContent>
         </Card>
+
+        {state.running && early.map((d) => (
+          <Alert
+            key={d.name}
+            severity="warning"
+            action={
+              <Button color="inherit" size="small" onClick={() => restartEarly(d.name)} disabled={busy}>
+                {t('Geçit ile yeniden başlat', 'Restart with Geçit')}
+              </Button>
+            }
+          >
+            {t('{name} Geçit’ten önce açılmış, bu yüzden engeli aşamıyor.', '{name} was opened before Geçit, so it can’t get past the block.', { name: d.name })}
+          </Alert>
+        ))}
 
         {/* "A site doesn't open" */}
         <Card>

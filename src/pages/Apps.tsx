@@ -119,7 +119,13 @@ export default function Apps({ state, go }: PageProps) {
                   <Box sx={{ flex: 1, minWidth: 0 }}>
                     <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
                       <Typography sx={{ fontWeight: 600 }}>{d.name}</Typography>
-                      {d.running ? <StatusBadge status="success">{t('Açık', 'Running')}</StatusBadge> : <StatusBadge status="neutral">{t('Kapalı', 'Closed')}</StatusBadge>}
+                      {!d.running ? (
+                        <StatusBadge status="neutral">{t('Kapalı', 'Closed')}</StatusBadge>
+                      ) : d.before_gecit ? (
+                        <StatusBadge status="pending">{t('Geçit’ten önce açılmış', 'Opened before Geçit')}</StatusBadge>
+                      ) : (
+                        <StatusBadge status="success">{t('Açık', 'Running')}</StatusBadge>
+                      )}
                     </Stack>
                     <Typography variant="body2" sx={{ color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {[

@@ -20,6 +20,12 @@ pub struct Core {
     probe: Arc<Mutex<ProbeState>>,
     /// When Discord was last started through Geçit (ms since the epoch; 0: never).
     discord_restarted_at: AtomicU64,
+    /// When the proxy setting last went on: a program started before it
+    /// didn't read it.
+    proxy_applied_at: Mutex<Option<std::time::SystemTime>>,
+    /// The last answer to "did this Discord start before Geçit?", by the
+    /// time its oldest process started (asking costs a PowerShell run).
+    discord_checked: Mutex<std::collections::HashMap<&'static str, (std::time::SystemTime, bool)>>,
 }
 
 #[derive(Default)]
@@ -48,6 +54,7 @@ pub struct State {
     autostart: bool,
     close_to_tray: bool,
     auto_update: bool,
+    restart_discord_at_start: bool,
     update: crate::update::UpdateView,
     language: String,
     theme: String,
@@ -118,6 +125,9 @@ pub struct DiscordView {
     path: String,
     running: bool,
     drover: bool,
+    /// Running since before Geçit's proxy setting, not through Geçit: it
+    /// didn't read the setting, so it can't get past the block.
+    before_gecit: bool,
 }
 
 /// Strategy choices made by hand: a strategy test started before one
@@ -145,6 +155,8 @@ impl Core {
             proxy_on: AtomicBool::new(false),
             probe: Arc::new(Mutex::new(ProbeState::default())),
             discord_restarted_at: AtomicU64::new(0),
+            proxy_applied_at: Mutex::new(None),
+            discord_checked: Mutex::new(Default::default()),
         })
     }
 
@@ -173,6 +185,7 @@ impl Core {
             autostart: system::autostart(),
             close_to_tray: cfg.close_to_tray,
             auto_update: cfg.auto_update,
+            restart_discord_at_start: cfg.restart_discord_at_start,
             update: crate::update::view(),
             language: crate::lang::code().into(),
             theme: cfg.theme.clone(),
@@ -284,7 +297,9 @@ impl Core {
                 log::error!("couldn't set Windows' proxy setting: {e}");
                 e.to_string()
             })?;
-            self.proxy_on.store(true, Ordering::Relaxed);
+            if !self.proxy_on.swap(true, Ordering::Relaxed) {
+                *self.proxy_applied_at.lock().unwrap() = Some(std::time::SystemTime::now());
+            }
             log::info!("Windows proxy setting: {url}");
         } else if self.proxy_on.load(Ordering::Relaxed) {
             let previous = self.cfg.lock().unwrap().previous_proxy.clone();
@@ -387,6 +402,7 @@ impl Core {
             }
             "autostart" => system::set_autostart(as_bool()?).map_err(|e| e.to_string())?,
             "close_to_tray" => self.cfg.lock().unwrap().close_to_tray = as_bool()?,
+            "restart_discord_at_start" => self.cfg.lock().unwrap().restart_discord_at_start = as_bool()?,
             "auto_update" => self.cfg.lock().unwrap().auto_update = as_bool()?,
             "language" => {
                 let l = value.as_str().filter(|l| crate::lang::CODES.contains(l)).ok_or("language: tr, en, ru or es")?;
@@ -450,11 +466,15 @@ impl Core {
         let running = running_exes();
         system::discord_installs()
             .into_iter()
-            .map(|d| DiscordView {
-                name: d.name,
-                path: d.dir.display().to_string(),
-                running: running.iter().any(|r| r.eq_ignore_ascii_case(d.exe)),
-                drover: system::drover_installed(&d),
+            .map(|d| {
+                let running = running.iter().any(|r| r.eq_ignore_ascii_case(d.exe));
+                DiscordView {
+                    name: d.name,
+                    path: d.dir.display().to_string(),
+                    before_gecit: running && self.discord_before_gecit(&d),
+                    running,
+                    drover: system::drover_installed(&d),
+                }
             })
             .collect()
     }
@@ -476,10 +496,33 @@ impl Core {
         Ok(system::warp_status())
     }
 
+    /// Whether `d` runs since before the proxy setting went on, and wasn't
+    /// started through Geçit.
+    pub fn discord_before_gecit(&self, d: &system::Discord) -> bool {
+        let Some(applied) = *self.proxy_applied_at.lock().unwrap() else { return false };
+        let Some(started) = system::oldest_start(d.exe) else { return false };
+        if started >= applied {
+            return false;
+        }
+        if let Some((at, before)) = self.discord_checked.lock().unwrap().get(d.name) {
+            if *at == started {
+                return *before;
+            }
+        }
+        let before = !system::started_with_proxy(d.exe);
+        self.discord_checked.lock().unwrap().insert(d.name, (started, before));
+        before
+    }
+
     pub fn restart_discord(&self, name: &str) -> Result<(), String> {
+        self.restart_discord_as(name, false)
+    }
+
+    /// `in_tray`: without its window, as at sign-in.
+    pub fn restart_discord_as(&self, name: &str, in_tray: bool) -> Result<(), String> {
         let port = self.engine.lock().unwrap().as_ref().map(|e| e.addr.port()).ok_or("Geçit isn't running")?;
         let d = system::discord_installs().into_iter().find(|d| d.name == name).ok_or("not installed")?;
-        system::restart_discord(&d, port).map_err(|e| e.to_string())?;
+        system::restart_discord(&d, port, in_tray).map_err(|e| e.to_string())?;
         self.discord_restarted_at.store(now_ms(), Ordering::Relaxed);
         Ok(())
     }

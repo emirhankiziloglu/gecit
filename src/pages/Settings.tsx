@@ -104,6 +104,15 @@ export default function Settings({ state, refresh }: PageProps) {
             onChange={(v) => set('autostart', v)}
           />
           <SwitchRow
+            title={t('Discord Geçit’ten önce açılırsa yeniden başlat', 'Restart Discord if it opens before Geçit')}
+            description={t(
+              'Oturum açılırken Discord Geçit’ten önce açılırsa engeli aşamaz. Geçit onu kendi üzerinden, simge durumunda yeniden başlatır.',
+              'If Discord opens before Geçit at sign-in, it can’t get past the block. Geçit restarts it through itself, in the tray.',
+            )}
+            checked={state.restart_discord_at_start}
+            onChange={(v) => set('restart_discord_at_start', v)}
+          />
+          <SwitchRow
             title={t('Kapatınca arka planda çalışmaya devam et', 'Keep running in the background when closed')}
             description={t('Pencereyi kapatınca Geçit çalışmaya devam eder, simgesine tıklayarak geri açabilirsin. Bu kapalıysa pencereyi kapatmak Geçit’ten çıkar.', 'Closing the window keeps Geçit running. Click its icon to bring it back. With this off, closing the window quits Geçit.')}
             checked={state.close_to_tray}

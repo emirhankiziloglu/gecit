@@ -173,6 +173,33 @@ fn install_update(app: AppHandle) {
     });
 }
 
+/// At sign-in Discord's own autostart and Geçit's race; a Discord that
+/// started first never read the proxy setting and stays stuck ("checking for
+/// updates"). For the first minute and a half after Geçit starts this way,
+/// such a Discord is restarted through Geçit, in the tray as it was.
+fn restart_early_discord(app: AppHandle, core: Arc<Core>) {
+    std::thread::spawn(move || {
+        let mut done: Vec<&'static str> = Vec::new();
+        for _ in 0..45 {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            if !core.cfg.lock().unwrap().restart_discord_at_start || !core.running() {
+                return;
+            }
+            for d in crate::system::discord_installs() {
+                if done.contains(&d.name) || !core.discord_before_gecit(&d) {
+                    continue;
+                }
+                done.push(d.name);
+                match core.restart_discord_as(d.name, true) {
+                    Ok(()) => log::info!("{} started before Geçit at sign-in; restarted through Geçit", d.name),
+                    Err(e) => log::warn!("{}: couldn't restart through Geçit: {e}", d.name),
+                }
+            }
+            refresh_tray(&app);
+        }
+    });
+}
+
 /// With the setting on: a look for a newer version shortly after start,
 /// then every 12 hours.
 fn check_for_updates_now_and_then(core: Arc<Core>) {
@@ -249,6 +276,9 @@ pub fn run(minimized: bool) {
             let core = app.state::<Arc<Core>>();
             if let Err(e) = core.start() {
                 log::error!("start: {e}");
+            }
+            if minimized {
+                restart_early_discord(app.handle().clone(), core.inner().clone());
             }
             if core.cfg.lock().unwrap().auto_strategy {
                 core.run_probe(true);

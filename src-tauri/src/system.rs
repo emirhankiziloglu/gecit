@@ -272,23 +272,67 @@ mod imp {
 
     /// Close Discord (all its processes) and start it again with Geçit as its
     /// proxy: Chromium's `--proxy-server` for the app, and the proxy
-    /// variables for its updater.
-    pub fn restart_discord(d: &Discord, port: u16) -> io::Result<()> {
+    /// variables for its updater. `in_tray`: as Discord starts at sign-in,
+    /// without its window.
+    pub fn restart_discord(d: &Discord, port: u16, in_tray: bool) -> io::Result<()> {
         let _ = hidden(std::process::Command::new("taskkill").args(["/IM", d.exe, "/F", "/T"])).output();
         std::thread::sleep(std::time::Duration::from_millis(800));
         let proxy = format!("http://127.0.0.1:{port}");
-        hidden(std::process::Command::new(d.dir.join("Update.exe")).args([
-            "--processStart",
-            d.exe,
-            "--process-start-args",
-            &format!("--proxy-server={proxy}"),
-        ]))
+        let args = if in_tray { format!("--proxy-server={proxy} --start-inactive") } else { format!("--proxy-server={proxy}") };
+        hidden(std::process::Command::new(d.dir.join("Update.exe")).args(["--processStart", d.exe, "--process-start-args", &args]))
         .env("HTTPS_PROXY", &proxy)
         .env("HTTP_PROXY", &proxy)
         .env("ALL_PROXY", &proxy)
         .env("NO_PROXY", "localhost,127.0.0.1")
         .spawn()?;
         Ok(())
+    }
+
+    /// When the oldest running process named `exe` started, if one runs.
+    pub fn oldest_start(exe: &str) -> Option<std::time::SystemTime> {
+        use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, INVALID_HANDLE_VALUE};
+        use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
+        use windows_sys::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+        let mut oldest: Option<std::time::SystemTime> = None;
+        unsafe {
+            let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snap == INVALID_HANDLE_VALUE {
+                return None;
+            }
+            let mut e: PROCESSENTRY32W = std::mem::zeroed();
+            e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            let mut ok = Process32FirstW(snap, &mut e) != 0;
+            while ok {
+                let len = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
+                if String::from_utf16_lossy(&e.szExeFile[..len]).eq_ignore_ascii_case(exe) {
+                    let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, e.th32ProcessID);
+                    if !h.is_null() {
+                        let (mut created, mut a, mut b, mut c): (FILETIME, FILETIME, FILETIME, FILETIME) = std::mem::zeroed();
+                        if GetProcessTimes(h, &mut created, &mut a, &mut b, &mut c) != 0 {
+                            // 100 ns ticks since 1601 → since 1970.
+                            let ticks = (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime);
+                            if let Some(since_epoch) = ticks.checked_sub(116_444_736_000_000_000) {
+                                let at = std::time::UNIX_EPOCH + std::time::Duration::from_nanos(since_epoch * 100);
+                                oldest = Some(oldest.map_or(at, |o: std::time::SystemTime| o.min(at)));
+                            }
+                        }
+                        CloseHandle(h);
+                    }
+                }
+                ok = Process32NextW(snap, &mut e) != 0;
+            }
+            CloseHandle(snap);
+        }
+        oldest
+    }
+
+    /// Whether a running `exe` was started with Geçit as its proxy (by
+    /// "Restart with Geçit": `--proxy-server` on its command line).
+    pub fn started_with_proxy(exe: &str) -> bool {
+        let script = format!("(Get-CimInstance Win32_Process -Filter \"Name='{exe}'\" | Where-Object {{ $_.CommandLine -like '*--proxy-server=http://127.0.0.1:*' }} | Measure-Object).Count");
+        hidden(std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &script]))
+            .output()
+            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<u32>().is_ok_and(|n| n > 0))
     }
 
     // ---- Cloudflare WARP ----
@@ -524,16 +568,26 @@ mod imp {
         false
     }
 
-    /// Quit Discord and open it again with Geçit as its proxy.
-    pub fn restart_discord(d: &Discord, port: u16) -> io::Result<()> {
+    /// Quit Discord and open it again with Geçit as its proxy (`in_tray`:
+    /// in the background, as at login).
+    pub fn restart_discord(d: &Discord, port: u16, in_tray: bool) -> io::Result<()> {
         let _ = Command::new("/usr/bin/pkill").args(["-x", d.exe]).output();
         std::thread::sleep(std::time::Duration::from_millis(1200));
-        Command::new("/usr/bin/open")
-            .arg("-a")
-            .arg(&d.dir)
-            .args(["--args", &format!("--proxy-server=http://127.0.0.1:{port}")])
-            .spawn()?;
+        let mut open = Command::new("/usr/bin/open");
+        if in_tray {
+            open.arg("-g");
+        }
+        open.arg("-a").arg(&d.dir).args(["--args", &format!("--proxy-server=http://127.0.0.1:{port}")]).spawn()?;
         Ok(())
+    }
+
+    // Not looked into on macOS yet: a Discord opened before Geçit is left
+    // to "Restart with Geçit" by hand there.
+    pub fn oldest_start(_: &str) -> Option<std::time::SystemTime> {
+        None
+    }
+    pub fn started_with_proxy(_: &str) -> bool {
+        false
     }
 
     // ---- Cloudflare WARP ----
@@ -679,8 +733,14 @@ mod imp {
     pub fn drover_installed(_: &Discord) -> bool {
         false
     }
-    pub fn restart_discord(_: &Discord, _: u16) -> io::Result<()> {
+    pub fn restart_discord(_: &Discord, _: u16, _: bool) -> io::Result<()> {
         Err(unsupported())
+    }
+    pub fn oldest_start(_: &str) -> Option<std::time::SystemTime> {
+        None
+    }
+    pub fn started_with_proxy(_: &str) -> bool {
+        false
     }
     pub fn autostart() -> bool {
         false

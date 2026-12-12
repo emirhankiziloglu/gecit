@@ -49,6 +49,8 @@ export interface GecitState {
   autostart: boolean;
   close_to_tray: boolean;
   auto_update: boolean;
+  /** At sign-in, restart a Discord that started before Geçit. */
+  restart_discord_at_start: boolean;
   update: UpdateInfo;
   language: 'tr' | 'en' | 'ru' | 'es';
   theme: 'system' | 'light' | 'dark';
@@ -95,6 +97,8 @@ export interface DiscordInstall {
   path: string;
   running: boolean;
   drover: boolean;
+  /** Running since before Geçit, not through it: can't get past the block. */
+  before_gecit: boolean;
 }
 
 /** Inside Tauri (not a plain browser showing the dev server). */
@@ -166,7 +170,7 @@ export function useGecit(ms = 1000) {
 
 const now = Date.now();
 const mockState: GecitState = {
-  version: '0.10.0',
+  version: '0.10.1',
   platform: 'windows',
   running: true,
   port: 10801,
@@ -181,7 +185,8 @@ const mockState: GecitState = {
   autostart: false,
   close_to_tray: true,
   auto_update: true,
-  update: { status: 'idle', latest: '0.10.1', page: 'https://github.com/emirhankiziloglu/gecit/releases/latest', progress: null, error: null, checked_at: now - 60_000, can_install: true },
+  restart_discord_at_start: true,
+  update: { status: 'idle', latest: '0.10.2', page: 'https://github.com/emirhankiziloglu/gecit/releases/latest', progress: null, error: null, checked_at: now - 60_000, can_install: true },
   language: 'tr',
   theme: 'system',
   domains: ['discord.com', 'discordapp.com', 'discordapp.net', 'discord.gg', 'discord.media', 'discordcdn.com', 'roblox.com', 'rbxcdn.com', 'wattpad.com'],
@@ -266,7 +271,7 @@ async function mock<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
       } as T;
     }
     case 'get_discord':
-      return [{ name: 'Discord', path: 'C:\\Users\\you\\AppData\\Local\\Discord', running: true, drover: false }] as T;
+      return [{ name: 'Discord', path: 'C:\\Users\\you\\AppData\\Local\\Discord', running: true, drover: false, before_gecit: true }] as T;
   }
   return undefined as T;
 }
