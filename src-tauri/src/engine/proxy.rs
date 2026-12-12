@@ -61,7 +61,7 @@ async fn socks5(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats
         socks_reply(&mut client, REFUSED).await?;
         return Err(bad("SOCKS5: a connection to Geçit itself"));
     }
-    let upstream = match connect(&host, port, &stats, 0).await {
+    let upstream = match connect(&host, port, &stats, 0, &live).await {
         Ok(u) => u,
         Err(e) => {
             let code = match e.kind() {
@@ -203,7 +203,7 @@ async fn http(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats>)
         if is_self(&host, port, &live) {
             return respond(&mut client, "508 Loop Detected", "text/plain", "Geçit: that's Geçit itself\n").await;
         }
-        let upstream = match connect(&host, port, &stats, 0).await {
+        let upstream = match connect(&host, port, &stats, 0, &live).await {
             Ok(u) => u,
             Err(e) => {
                 let _ = respond(&mut client, "502 Bad Gateway", "text/plain", &format!("Geçit couldn't reach {host}:{port}: {e}\n")).await;
@@ -214,8 +214,13 @@ async fn http(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats>)
         return relay(client, upstream, rest, &host, port, live, stats).await;
     }
 
-    // Asked of the proxy itself: the PAC file, or a short status page.
+    // Asked of the proxy itself: the PAC file, or a short status page. Only
+    // under this PC's own names: a page on some other name that resolves to
+    // 127.0.0.1 (DNS rebinding) mustn't read the site lists.
     if target.starts_with('/') {
+        if !local_host_header(&head) {
+            return respond(&mut client, "403 Forbidden", "text/plain", "Geçit: forbidden\n").await;
+        }
         let (port, pac) = {
             let l = live.read().unwrap_or_else(|e| e.into_inner());
             (l.port, super::pac(l.port, &l.domains, &l.excluded, l.https_upgrade, l.route_all))
@@ -241,13 +246,13 @@ async fn http(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats>)
         return respond(&mut client, "508 Loop Detected", "text/plain", "Geçit: that's Geçit itself\n").await;
     }
     // A download over HTTPS instead, when the server can.
-    let (upgrade, strategy) = {
+    let (upgrade, strategy, excluded) = {
         let l = live.read().unwrap_or_else(|e| e.into_inner());
-        (l.https_upgrade, l.strategy)
+        (l.https_upgrade, l.strategy, l.excluded(&host))
     };
     // Only a request with nothing after its head (no body, nothing
     // pipelined): the HTTPS try sends just the head.
-    if upgrade && port == 80 && super::upgrade::upgradable(method) && rest.is_empty() && !has_body(&head) {
+    if upgrade && !excluded && port == 80 && super::upgrade::upgradable(method) && rest.is_empty() && !has_body(&head) {
         if let Some((tls, answer)) = super::upgrade::try_https(&host, &super::upgrade::origin_form(&head, &host, port), strategy).await {
             let key = super::host_key(&host, port);
             stats.note(&host, port);
@@ -257,15 +262,21 @@ async fn http(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats>)
             return pipe(client, tls, &stats, &key, 0, 0).await;
         }
     }
-    let mut upstream = match connect(&host, port, &stats, 0).await {
+    let mut upstream = match connect(&host, port, &stats, 0, &live).await {
         Ok(u) => u,
         Err(e) => {
             let _ = respond(&mut client, "502 Bad Gateway", "text/plain", &format!("Geçit couldn't reach {host}:{port}: {e}\n")).await;
             return Err(e);
         }
     };
-    // One request per connection, so every request's Host is disguised.
-    upstream.write_all(disguise_http(&head, true).as_bytes()).await?;
+    // One request per connection, so every request's Host is disguised
+    // (an excluded site's isn't: it gets the request as it was, but for
+    // the proxy's own headers).
+    let mut out = disguise_http(&head, true);
+    if excluded {
+        out = out.replacen("\r\nhOSt:", "\r\nHost:", 1);
+    }
+    upstream.write_all(out.as_bytes()).await?;
     upstream.write_all(&rest).await?;
     stats.note(&host, port);
     pipe(client, upstream, &stats, &super::host_key(&host, port), 0, 0).await
@@ -304,6 +315,15 @@ fn disguise_http(head: &str, close: bool) -> String {
     out
 }
 
+/// Whether the request's Host (if any) is this PC: 127.0.0.1, localhost, ::1.
+fn local_host_header(head: &str) -> bool {
+    let Some(value) = head.split("\r\n").skip(1).find_map(|l| l.split_once(':').filter(|(n, _)| n.trim().eq_ignore_ascii_case("host")).map(|(_, v)| v.trim().to_ascii_lowercase())) else {
+        return true;
+    };
+    let host = split_authority(&value, 80).map(|(h, _)| h).unwrap_or(value);
+    matches!(host.as_str(), "127.0.0.1" | "localhost" | "::1")
+}
+
 /// Whether a request head says a body follows.
 fn has_body(head: &str) -> bool {
     head.split("\r\n").skip(1).any(|line| {
@@ -326,10 +346,25 @@ fn http_request_head(data: &[u8]) -> Option<usize> {
 
 /// A connection to `host:port`, the name looked up over DoH. `turn`: which
 /// try this is; each starts at the next address.
-async fn connect(host: &str, port: u16, stats: &Stats, turn: usize) -> io::Result<TcpStream> {
-    let addrs = doh::resolve(host, port).await.inspect_err(|_| {
+async fn connect(host: &str, port: u16, stats: &Stats, turn: usize, live: &Arc<RwLock<Live>>) -> io::Result<TcpStream> {
+    let mut addrs = doh::resolve(host, port).await.inspect_err(|_| {
         stats.failed.fetch_add(1, Ordering::Relaxed);
     })?;
+    // A name pointing at this PC or the home network: a website could use
+    // that to reach the modem's page through Geçit, past the browser's
+    // guard against it. Asked for by address, or excluded by the user, fine.
+    let literal = host.trim_start_matches('[').trim_end_matches(']').parse::<std::net::IpAddr>().is_ok();
+    if !literal && !live.read().unwrap_or_else(|e| e.into_inner()).excluded(host) {
+        let before = addrs.len();
+        addrs.retain(|a| !local_address(&a.ip()));
+        if addrs.is_empty() && before > 0 {
+            stats.failed.fetch_add(1, Ordering::Relaxed);
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("{host} points at a local network address; add it to Geçit's “Keep out of Geçit” list to open it"),
+            ));
+        }
+    }
     let mut last = None;
     let start = if addrs.is_empty() { 0 } else { turn % addrs.len() };
     for addr in addrs.iter().cycle().skip(start).take(addrs.len().min(4)) {
@@ -344,6 +379,17 @@ async fn connect(host: &str, port: u16, stats: &Stats, turn: usize) -> io::Resul
     }
     stats.failed.fetch_add(1, Ordering::Relaxed);
     Err(last.unwrap_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("no address for {host}"))))
+}
+
+/// This PC, the home network, or a link-local address.
+pub fn local_address(ip: &std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => v4.is_private() || v4.is_loopback() || v4.is_link_local() || v4.is_unspecified(),
+        std::net::IpAddr::V6(v6) => {
+            let first = v6.segments()[0];
+            v6.is_loopback() || v6.is_unspecified() || (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80 || v6.to_ipv4_mapped().is_some_and(|v4| local_address(&std::net::IpAddr::V4(v4)))
+        }
+    }
 }
 
 /// The first flight (the ClientHello, sent the strategy's way), then both
@@ -380,11 +426,17 @@ async fn relay(mut client: TcpStream, mut upstream: TcpStream, mut first: Vec<u8
             }
             first.extend_from_slice(&more[..got]);
         }
-        let (chosen, listed) = {
+        let (chosen, listed, excluded) = {
             let l = live.read().unwrap_or_else(|e| e.into_inner());
-            (l.strategy, l.listed(host))
+            (l.strategy, l.listed(host), l.excluded(host))
         };
         let (hello, rest) = first.split_at(want);
+        if excluded {
+            // Kept out of Geçit by the user, yet sent here (a program using
+            // the manual proxy): passed along untouched.
+            upstream.write_all(&first).await?;
+            return pipe(client, upstream, &stats, &key, first.len() as u64, 0).await;
+        }
         if !tls::whole_handshake(hello) {
             // A ClientHello going on in more records (very large): waiting
             // for the server's answer before passing the rest would stall it.
@@ -412,7 +464,7 @@ async fn relay(mut client: TcpStream, mut upstream: TcpStream, mut first: Vec<u8
             let last = plan.is_empty();
             let up = match upstream.take() {
                 Some(up) => Ok(up),
-                None => connect(host, port, &stats, turn).await,
+                None => connect(host, port, &stats, turn, &live).await,
             };
             let mut up = match up {
                 Ok(up) => up,
@@ -472,10 +524,14 @@ async fn relay(mut client: TcpStream, mut upstream: TcpStream, mut first: Vec<u8
     } else if let Some(end) = http_request_head(&first) {
         // Plain HTTP through a tunnel (SOCKS5 or CONNECT to port 80): over
         // HTTPS when the server can, else as it is with the Host disguised.
-        let (upgrade, strategy) = {
+        let (upgrade, strategy, excluded) = {
             let l = live.read().unwrap_or_else(|e| e.into_inner());
-            (l.https_upgrade, l.strategy)
+            (l.https_upgrade, l.strategy, l.excluded(host))
         };
+        if excluded {
+            upstream.write_all(&first).await?;
+            return pipe(client, upstream, &stats, &key, first.len() as u64, 0).await;
+        }
         let head_text = String::from_utf8_lossy(&first[..end]).into_owned();
         let method = head_text.split(' ').next().unwrap_or_default();
         if upgrade && port == 80 && super::upgrade::upgradable(method) && first.len() == end && !has_body(&head_text) {
@@ -502,9 +558,17 @@ async fn relay(mut client: TcpStream, mut upstream: TcpStream, mut first: Vec<u8
 /// Both directions untouched until either side closes. `sent`, `received`:
 /// bytes already passed along each way.
 async fn pipe<U: AsyncRead + AsyncWrite + Unpin>(mut client: TcpStream, mut upstream: U, stats: &Stats, key: &str, sent: u64, received: u64) -> io::Result<()> {
+    // Counted while open, also when the task is dropped (Geçit stopping).
+    struct Open<'a>(&'a Stats);
+    impl Drop for Open<'_> {
+        fn drop(&mut self) {
+            self.0.active.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
     stats.active.fetch_add(1, Ordering::Relaxed);
+    let open = Open(stats);
     let r = tokio::io::copy_bidirectional(&mut client, &mut upstream).await;
-    stats.active.fetch_sub(1, Ordering::Relaxed);
+    drop(open);
     let (up, down) = r.as_ref().map_or((0, 0), |&(u, d)| (u, d));
     stats.add_bytes(key, sent + up, received + down);
     r.map(|_| ())
@@ -624,6 +688,20 @@ mod tests {
         assert_eq!(http_request_head(b"\x16\x03\x01"), None);
         let head = "GET http://a.com/ HTTP/1.1\r\nHost: a.com\r\nProxy-Authorization: Basic eDp5\r\n\r\n";
         assert!(!disguise_http(head, true).contains("eDp5"));
+    }
+
+    #[test]
+    fn local_addresses_and_hosts() {
+        for ip in ["192.168.1.1", "10.0.0.2", "127.0.0.1", "169.254.1.1", "::1", "fd00::1", "fe80::1", "::ffff:192.168.0.1"] {
+            assert!(local_address(&ip.parse().unwrap()), "{ip}");
+        }
+        for ip in ["162.159.135.232", "2606:4700::1111"] {
+            assert!(!local_address(&ip.parse().unwrap()), "{ip}");
+        }
+        assert!(local_host_header("GET /gecit.pac HTTP/1.1\r\nHost: 127.0.0.1:10801\r\n\r\n"));
+        assert!(local_host_header("GET / HTTP/1.1\r\nhost: localhost\r\n\r\n"));
+        assert!(local_host_header("GET / HTTP/1.0\r\n\r\n"));
+        assert!(!local_host_header("GET /gecit.pac HTTP/1.1\r\nHost: evil.example:10801\r\n\r\n"));
     }
 
     #[test]

@@ -452,8 +452,9 @@ mod imp {
     use std::path::PathBuf;
     use std::process::Command;
 
-    /// The proxy setting before Geçit: whether automatic proxy configuration
-    /// was on (`flags` 1) and its address.
+    /// The proxy setting before Geçit, per network service (Wi-Fi, Ethernet,
+    /// a VPN…: each has its own). `flags`/`script` are the first service's,
+    /// as older versions saved them.
     #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
     #[serde(default)]
     pub struct ProxySetting {
@@ -461,6 +462,16 @@ mod imp {
         pub script: Option<String>,
         pub server: Option<String>,
         pub bypass: Option<String>,
+        pub services: Vec<ServiceProxy>,
+    }
+
+    /// One network service's automatic proxy configuration.
+    #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    #[serde(default)]
+    pub struct ServiceProxy {
+        pub name: String,
+        pub on: bool,
+        pub url: Option<String>,
     }
 
     fn output(cmd: &mut Command) -> io::Result<String> {
@@ -480,14 +491,25 @@ mod imp {
             .unwrap_or_default()
     }
 
-    /// The first service's automatic proxy configuration.
-    fn proxy_setting() -> io::Result<ProxySetting> {
-        let Some(service) = services().into_iter().next() else { return Ok(ProxySetting::default()) };
-        let text = output(Command::new("/usr/sbin/networksetup").args(["-getautoproxyurl", &service]))?;
+    fn service_proxy(service: &str) -> io::Result<ServiceProxy> {
+        let text = output(Command::new("/usr/sbin/networksetup").args(["-getautoproxyurl", service]))?;
         let field = |name: &str| text.lines().find_map(|l| l.trim().strip_prefix(name).map(|v| v.trim().to_string()));
-        let url = field("URL:").filter(|u| !u.is_empty() && u != "(null)");
-        let on = field("Enabled:").is_some_and(|v| v.eq_ignore_ascii_case("yes"));
-        Ok(ProxySetting { flags: on as u32, script: url, ..Default::default() })
+        Ok(ServiceProxy {
+            name: service.to_string(),
+            url: field("URL:").filter(|u| !u.is_empty() && u != "(null)"),
+            on: field("Enabled:").is_some_and(|v| v.eq_ignore_ascii_case("yes")),
+        })
+    }
+
+    /// Every enabled service's automatic proxy configuration.
+    fn proxy_setting() -> io::Result<ProxySetting> {
+        let services = services().iter().map(|s| service_proxy(s)).collect::<io::Result<Vec<_>>>()?;
+        let first = services.first().cloned().unwrap_or_default();
+        Ok(ProxySetting { flags: first.on as u32, script: first.url, services, ..Default::default() })
+    }
+
+    fn service_is_ours(s: &ServiceProxy) -> bool {
+        s.on && s.url.as_deref().is_some_and(is_ours)
     }
 
     fn quote(s: &str) -> String {
@@ -516,35 +538,46 @@ mod imp {
 
     pub fn use_script(script: &str, _server: &str) -> io::Result<Option<ProxySetting>> {
         let before = proxy_setting()?;
-        let ours = before.flags == 1 && before.script.as_deref().is_some_and(is_ours);
-        if !ours || before.script.as_deref() != Some(script) {
-            let lines: Vec<String> = services()
+        let all_ours = !before.services.is_empty() && before.services.iter().all(|s| service_is_ours(s) && s.url.as_deref() == Some(script));
+        if !all_ours {
+            let lines: Vec<String> = before
+                .services
                 .iter()
                 .flat_map(|s| {
                     [
-                        format!("/usr/sbin/networksetup -setautoproxyurl {} {}", quote(s), quote(script)),
-                        format!("/usr/sbin/networksetup -setautoproxystate {} on", quote(s)),
+                        format!("/usr/sbin/networksetup -setautoproxyurl {} {}", quote(&s.name), quote(script)),
+                        format!("/usr/sbin/networksetup -setautoproxystate {} on", quote(&s.name)),
                     ]
                 })
                 .collect();
             networksetup(&lines)?;
         }
-        Ok((!ours).then_some(before))
+        Ok((!before.services.iter().any(service_is_ours)).then_some(before))
     }
 
+    /// Each service that still points at Geçit goes back to how it was (from
+    /// `previous`, per service); one changed meanwhile is left alone.
     pub fn stop_using_script(previous: Option<&ProxySetting>) -> io::Result<()> {
         let now = proxy_setting()?;
-        if !now.script.as_deref().is_some_and(is_ours) {
-            return Ok(());
-        }
-        let lines: Vec<String> = services()
+        let lines: Vec<String> = now
+            .services
             .iter()
-            .flat_map(|s| match previous {
-                Some(p) if p.flags == 1 && p.script.as_deref().is_some_and(|u| !is_ours(u)) => vec![
-                    format!("/usr/sbin/networksetup -setautoproxyurl {} {}", quote(s), quote(p.script.as_deref().unwrap_or_default())),
-                    format!("/usr/sbin/networksetup -setautoproxystate {} on", quote(s)),
-                ],
-                _ => vec![format!("/usr/sbin/networksetup -setautoproxystate {} off", quote(s))],
+            // Only services still on Geçit's script: one turned off meanwhile stays off.
+            .filter(|s| service_is_ours(s))
+            .flat_map(|s| {
+                let saved = previous.and_then(|p| {
+                    p.services.iter().find(|x| x.name == s.name).cloned().or_else(|| {
+                        // Saved by an older version: one setting for all.
+                        p.services.is_empty().then(|| ServiceProxy { name: s.name.clone(), on: p.flags == 1, url: p.script.clone() })
+                    })
+                });
+                match saved {
+                    Some(p) if p.url.as_deref().is_some_and(|u| !is_ours(u)) => vec![
+                        format!("/usr/sbin/networksetup -setautoproxyurl {} {}", quote(&s.name), quote(p.url.as_deref().unwrap_or_default())),
+                        format!("/usr/sbin/networksetup -setautoproxystate {} {}", quote(&s.name), if p.on { "on" } else { "off" }),
+                    ],
+                    _ => vec![format!("/usr/sbin/networksetup -setautoproxystate {} off", quote(&s.name))],
+                }
             })
             .collect();
         networksetup(&lines)
@@ -648,11 +681,11 @@ mod imp {
 
     pub fn snapshot() -> io::Result<Option<ProxySetting>> {
         let now = proxy_setting()?;
-        Ok((!(now.flags == 1 && now.script.as_deref().is_some_and(is_ours))).then_some(now))
+        Ok((!now.services.iter().any(service_is_ours)).then_some(now))
     }
 
     pub fn proxy_is_ours() -> bool {
-        proxy_setting().is_ok_and(|s| s.flags == 1 && s.script.as_deref().is_some_and(is_ours))
+        proxy_setting().is_ok_and(|s| s.services.iter().any(service_is_ours))
     }
 
     // macOS falls back to a direct connection when the setup script can't

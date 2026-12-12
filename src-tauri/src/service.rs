@@ -239,7 +239,8 @@ impl Core {
             drop(engine);
             // Running, but the proxy setting may have failed before: again.
             if self.cfg.lock().unwrap().system_proxy && !self.proxy_on.load(Ordering::Relaxed) {
-                return self.apply_system_proxy(true).inspect_err(|e| *self.error.lock().unwrap() = Some(e.clone()));
+                self.apply_system_proxy(true).inspect_err(|e| *self.error.lock().unwrap() = Some(e.clone()))?;
+                *self.error.lock().unwrap() = None;
             }
             return Ok(());
         }
@@ -272,11 +273,18 @@ impl Core {
         }
     }
 
-    pub fn stop(&self) {
-        let _ = self.apply_system_proxy(false);
+    /// Stop: the proxy setting first. If it can't be put back the proxy
+    /// keeps running (programs pointed at it still get through) and the
+    /// error is shown, rather than leaving Windows on a proxy that's gone.
+    pub fn stop(&self) -> Result<(), String> {
+        if let Err(e) = self.apply_system_proxy(false) {
+            *self.error.lock().unwrap() = Some(e.clone());
+            return Err(e);
+        }
         if let Some(e) = self.engine.lock().unwrap().take() {
             e.stop();
         }
+        Ok(())
     }
 
     pub fn apply_system_proxy(&self, on: bool) -> Result<(), String> {
@@ -422,7 +430,7 @@ impl Core {
                     std::net::TcpListener::bind(("127.0.0.1", port)).map_err(|e| format!("127.0.0.1:{port}: {e}"))?;
                 }
                 if was_running {
-                    self.stop();
+                    self.stop()?;
                 }
                 self.cfg.lock().unwrap().port = port;
                 let _ = self.cfg.lock().unwrap().save();

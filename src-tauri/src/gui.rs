@@ -54,9 +54,10 @@ fn start(app: AppHandle, core: CoreState) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn stop(app: AppHandle, core: CoreState) {
-    core.stop();
+fn stop(app: AppHandle, core: CoreState) -> Result<(), String> {
+    let r = core.stop();
     refresh_tray(&app);
+    r
 }
 
 #[tauri::command]
@@ -69,9 +70,11 @@ fn run_probe(core: CoreState) {
     core.run_probe(false);
 }
 
+/// Off the window's thread: it may ask PowerShell (a few seconds).
 #[tauri::command]
-fn get_discord(core: CoreState) -> Vec<DiscordView> {
-    core.discord()
+async fn get_discord(core: CoreState<'_>) -> Result<Vec<DiscordView>, String> {
+    let core = core.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || core.discord()).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -101,7 +104,7 @@ async fn test_site(core: CoreState<'_>, site: String) -> Result<crate::service::
 
 #[tauri::command]
 fn restore_proxy(core: CoreState) -> Result<(), String> {
-    core.stop();
+    core.stop()?;
     let previous = core.cfg.lock().unwrap().previous_proxy.clone();
     crate::system::stop_using_script(previous.as_ref()).map_err(|e| e.to_string())
 }
@@ -245,7 +248,7 @@ pub fn run(minimized: bool) {
                     "toggle" => {
                         if let Some(core) = app.try_state::<Arc<Core>>() {
                             if core.running() {
-                                core.stop();
+                                let _ = core.stop();
                             } else {
                                 let _ = core.start();
                             }
@@ -313,7 +316,7 @@ pub fn run(minimized: bool) {
         Ok(app) => app.run(move |_, event| {
             if let RunEvent::Exit = event {
                 // Windows' proxy setting back as it was, connections closed.
-                exit_core.stop();
+                let _ = exit_core.stop();
             }
         }),
         Err(e) => log::error!("window: {e}"),

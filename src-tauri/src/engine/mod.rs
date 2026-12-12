@@ -132,7 +132,7 @@ impl Stats {
 
     pub fn reset(&self) {
         use std::sync::atomic::Ordering::Relaxed;
-        for c in [&self.total, &self.failed, &self.up, &self.down] {
+        for c in [&self.total, &self.failed, &self.up, &self.down, &self.active] {
             c.store(0, Relaxed);
         }
         self.hosts.lock().unwrap_or_else(|e| e.into_inner()).clear();

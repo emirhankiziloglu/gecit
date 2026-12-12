@@ -332,6 +332,13 @@ const es: Record<string, string> = {
   "Opened before Geçit": "Abierto antes que Geçit",
   "Restart Discord if it opens before Geçit": "Reiniciar Discord si se abre antes que Geçit",
   "If Discord opens before Geçit at sign-in, it can’t get past the block. Geçit restarts it through itself, in the tray.": "Si al iniciar sesión Discord se abre antes que Geçit, no puede evitar el bloqueo. Geçit lo reinicia a través de sí mismo, en la bandeja.",
+  "The “{rule}” exception covers {rule} and all its subdomains.": "La excepción «{rule}» cubre {rule} y todos sus subdominios.",
+  "Remove the “{rule}” exception": "Quitar la excepción «{rule}»",
+  "Other sites connect directly; only http:// downloads go through Geçit, to be fetched over HTTPS.": "Los demás sitios se conectan directamente; solo las descargas http:// pasan por Geçit para descargarse por HTTPS.",
+  "The “{rule}” exception was removed": "Se quitó la excepción «{rule}»",
+  "Blocked; only “{method}” opens it": "Bloqueado; solo lo abre «{method}»",
+  "Switch to this method and Geçit opens this site.": "Cambia a este método y Geçit abrirá el sitio.",
+  "Other sites connect directly; only unencrypted http:// addresses go through Geçit, to be upgraded to HTTPS.": "Los demás sitios se conectan directamente; solo las direcciones http:// sin cifrar pasan por Geçit para usar HTTPS.",
 };
 
 export default es;

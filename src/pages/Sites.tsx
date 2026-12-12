@@ -87,7 +87,9 @@ export default function Sites({ state, refresh, go }: PageProps) {
               {
                 all: false,
                 title: t('Yalnızca seçtiğim siteler', 'Only the sites I choose'),
-                desc: t('Geri kalan her şey Geçit’e hiç uğramadan bağlanır.', 'Everything else connects without going near Geçit.'),
+                desc: state.https_upgrade
+                  ? t('Geri kalan siteler doğrudan bağlanır; yalnızca şifresiz http:// adresleri, HTTPS’e yükseltilmek için Geçit’ten geçer.', 'Other sites connect directly; only unencrypted http:// addresses go through Geçit, to be upgraded to HTTPS.')
+                  : t('Geri kalan her şey Geçit’e hiç uğramadan bağlanır.', 'Everything else connects without going near Geçit.'),
               },
             ].map((o) => {
               const selected = state.route_all === o.all;
@@ -241,15 +243,18 @@ function SiteTester({
         ),
       };
     } else if (result.excluded) {
+      // The one rule that covers it (the most specific), shown by name: a
+      // rule for the parent domain covers all its other subdomains too.
+      const rule = state.excluded.filter((d) => result.host === d || result.host.endsWith(`.${d}`)).sort((a, b) => b.length - a.length)[0];
       verdict = {
         status: 'pending',
         title: t('Engelli; Geçit açabilir ama bu site istisnalarda', 'Blocked; Geçit can open it, but it’s an exception'),
-        text: way,
-        action: (
-          <Button variant="outlined" onClick={() => save('excluded', state.excluded.filter((d) => result.host !== d && !result.host.endsWith(`.${d}`)), t('{site} artık Geçit’ten geçiyor', '{site} now goes through Geçit', { site: result.host }))}>
-            {t('İstisnalardan çıkar', 'Remove the exception')}
+        text: rule && rule !== result.host ? `${way}. ${t('“{rule}” istisnası {rule} ve tüm alt alan adlarını kapsar.', 'The “{rule}” exception covers {rule} and all its subdomains.', { rule })}` : way,
+        action: rule ? (
+          <Button variant="outlined" onClick={() => save('excluded', state.excluded.filter((d) => d !== rule), t('“{rule}” istisnası kaldırıldı', 'The “{rule}” exception was removed', { rule }))}>
+            {t('“{rule}” istisnasını kaldır', 'Remove the “{rule}” exception', { rule })}
           </Button>
-        ),
+        ) : undefined,
       };
     } else if (!result.routed) {
       verdict = {
@@ -262,11 +267,16 @@ function SiteTester({
           </Button>
         ),
       };
-    } else if (!result.current_works) {
+    } else if (
+      // A listed site gets the TLS-record ways (and the one in use); only
+      // the TCP split working isn't something Geçit tries there by itself.
+      state.domains.some((d) => result.host === d || result.host.endsWith(`.${d}`)) &&
+      !result.works.some(([s]) => s === state.strategy || s.startsWith('tlsrec'))
+    ) {
       verdict = {
         status: 'pending',
-        title: t('Engelli; seçili yöntem açamıyor, başka bir yöntem açıyor', 'Blocked; the selected method can’t open it, another one can'),
-        text: way,
+        title: t('Engelli; yalnızca “{method}” yöntemi açıyor', 'Blocked; only “{method}” opens it', { method: strategyText(result.works[0][0], lang).name }),
+        text: t('Bu yönteme geçersen Geçit bu siteyi açar.', 'Switch to this method and Geçit opens this site.'),
         action: (
           <Button variant="outlined" onClick={() => go('settings')}>
             {t('Yönteme bak', 'See the method')}

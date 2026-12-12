@@ -188,7 +188,8 @@ async fn attempt(host: &str, request: &str, strategy: Strategy) -> Option<(Upgra
     let attempt = async {
         let addrs = doh::resolve(host, 443).await.ok()?;
         let mut tcp = None;
-        for addr in addrs.iter().take(3) {
+        // Not to this PC or the home network by a name (see proxy::connect).
+        for addr in addrs.iter().filter(|a| !super::proxy::local_address(&a.ip())).take(3) {
             if let Ok(Ok(s)) = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(addr)).await {
                 tcp = Some(s);
                 break;
