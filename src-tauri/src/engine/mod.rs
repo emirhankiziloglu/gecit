@@ -14,7 +14,7 @@ use desync::Strategy;
 use std::io;
 use std::net::SocketAddr;
 use std::sync::atomic::AtomicU64;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 /// What the running proxy reads per connection (changeable while it runs).
@@ -57,85 +57,41 @@ pub fn forget_learned_ways() {
     proxy::forget_learned_ways();
 }
 
-/// One site's traffic through Geçit since it started.
-#[derive(Clone, Debug, serde::Serialize)]
-pub struct HostStat {
-    pub host: String,
-    pub connections: u64,
-    pub up: u64,
-    pub down: u64,
-    /// Connections asked for over HTTP and fetched over HTTPS.
-    pub upgraded: u64,
-    /// Milliseconds since the Unix epoch.
-    pub last: u64,
-}
-
-/// Counters for the window.
+/// What the window and the diagnostic report count: connections and failed
+/// ones this session, and when Discord's traffic last went through. No list
+/// of sites is kept.
 #[derive(Default)]
 pub struct Stats {
     pub total: AtomicU64,
-    pub active: AtomicU64,
     pub failed: AtomicU64,
-    pub up: AtomicU64,
-    pub down: AtomicU64,
-    /// Per site, most recent first (at most [`MAX_HOSTS`]).
-    pub hosts: Mutex<Vec<HostStat>>,
+    /// When a connection to Discord last went through (ms since the epoch; 0: never).
+    pub discord_seen: AtomicU64,
 }
 
-const MAX_HOSTS: usize = 50;
+/// Discord's domains (as in the preset): a connection to one is Discord's.
+const DISCORD_DOMAINS: [&str; 11] = ["discord.com", "discordapp.com", "discordapp.net", "discord.gg", "discord.media", "discordcdn.com", "discord.dev", "discord.new", "discord.gift", "discordstatus.com", "dis.gd"];
 
-fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
-}
-
-/// How a site is named in the list: `host`, or `host:port` off 443.
+/// How a server is keyed (what's learned for it): `host`, or `host:port` off 443.
 pub fn host_key(host: &str, port: u16) -> String {
     if port == 443 { host.to_ascii_lowercase() } else { format!("{}:{port}", host.to_ascii_lowercase()) }
 }
 
 impl Stats {
-    /// A new connection to `host:port`.
-    pub fn note(&self, host: &str, port: u16) {
-        self.total.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let key = host_key(host, port);
-        let mut hosts = self.hosts.lock().unwrap_or_else(|e| e.into_inner());
-        let mut entry = match hosts.iter().position(|h| h.host == key) {
-            Some(i) => hosts.remove(i),
-            None => HostStat { host: key, connections: 0, up: 0, down: 0, upgraded: 0, last: 0 },
-        };
-        entry.connections += 1;
-        entry.last = now_ms();
-        hosts.insert(0, entry);
-        hosts.truncate(MAX_HOSTS);
-    }
-
-    /// Bytes a connection to `key` moved.
-    pub fn add_bytes(&self, key: &str, up: u64, down: u64) {
+    /// A new connection to `host`.
+    pub fn note(&self, host: &str) {
         use std::sync::atomic::Ordering::Relaxed;
-        self.up.fetch_add(up, Relaxed);
-        self.down.fetch_add(down, Relaxed);
-        let mut hosts = self.hosts.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(h) = hosts.iter_mut().find(|h| h.host == key) {
-            h.up += up;
-            h.down += down;
-            h.last = now_ms();
-        }
-    }
-
-    /// A connection to `key` was fetched over HTTPS instead of HTTP.
-    pub fn note_upgrade(&self, key: &str) {
-        let mut hosts = self.hosts.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(h) = hosts.iter_mut().find(|h| h.host == key) {
-            h.upgraded += 1;
+        self.total.fetch_add(1, Relaxed);
+        let host = host.trim_end_matches('.').to_ascii_lowercase();
+        if DISCORD_DOMAINS.iter().any(|d| host == *d || host.strip_suffix(d).is_some_and(|sub| sub.ends_with('.'))) {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+            self.discord_seen.store(now, Relaxed);
         }
     }
 
     pub fn reset(&self) {
         use std::sync::atomic::Ordering::Relaxed;
-        for c in [&self.total, &self.failed, &self.up, &self.down, &self.active] {
-            c.store(0, Relaxed);
-        }
-        self.hosts.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.total.store(0, Relaxed);
+        self.failed.store(0, Relaxed);
     }
 }
 

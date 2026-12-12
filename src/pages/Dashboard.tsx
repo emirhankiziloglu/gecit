@@ -1,34 +1,14 @@
 import CheckCircleRounded from '@mui/icons-material/CheckCircleRounded';
 import ErrorRounded from '@mui/icons-material/ErrorRounded';
-import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
 import HelpRounded from '@mui/icons-material/HelpRounded';
 import PauseCircleRounded from '@mui/icons-material/PauseCircleRounded';
-import SearchRounded from '@mui/icons-material/SearchRounded';
 import TravelExploreRounded from '@mui/icons-material/TravelExploreRounded';
-import {
-  Alert,
-  Box,
-  Button,
-  Card,
-  CardContent,
-  CircularProgress,
-  Collapse,
-  InputAdornment,
-  Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableRow,
-  TextField,
-  Tooltip,
-  Typography,
-} from '@mui/material';
+import { Alert, Box, Button, Card, CardContent, CircularProgress, Stack, Typography } from '@mui/material';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { api, lastDiscordTraffic, type DiscordInstall } from '../api';
+import { api, type DiscordInstall } from '../api';
 import type { PageProps } from '../App';
 import { useNotify } from '../App';
-import { formatAgo, formatBytes, formatNumber, strategyText, useLang, useT } from '../i18n';
+import { formatAgo, strategyText, useLang, useT } from '../i18n';
 import { IconBox, PageHeader, StatusBadge } from '../kit';
 import DiagnosticsDialog from '../DiagnosticsDialog';
 
@@ -52,8 +32,6 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
   const lang = useLang();
   const notify = useNotify();
   const [busy, setBusy] = useState(false);
-  const [details, setDetails] = useState(false);
-  const [search, setSearch] = useState('');
   const [report, setReport] = useState(false);
   const { probe, stats } = state;
 
@@ -92,7 +70,7 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
 
   const via = probe.rows.find((r) => r.strategy === state.strategy);
   const reachable = via && via.results.length > 0 ? via.results.every((r) => r.outcome === 'ok') : null;
-  const discordSeen = lastDiscordTraffic(stats.hosts);
+  const discordSeen = stats.discord_seen;
   const recent = discordSeen != null && Date.now() - discordSeen < 10 * 60_000;
   const routing = state.route_all ? t('Tüm siteler Geçit’ten geçiyor', 'Every site goes through Geçit') : t('Listedeki siteler Geçit’ten geçiyor', 'Listed sites go through Geçit');
 
@@ -150,7 +128,6 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
     action = primary(t('WARP’a git', 'Go to WARP'), () => go('apps'));
   }
 
-  const hosts = stats.hosts.filter((h) => !search.trim() || h.host.includes(search.trim().toLowerCase()));
 
   return (
     <>
@@ -273,97 +250,6 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
           </CardContent>
         </Card>
 
-        {/* Connection details: closed unless asked for. */}
-        <Card>
-          <Button
-            fullWidth
-            onClick={() => setDetails((d) => !d)}
-            aria-expanded={details}
-            sx={{ justifyContent: 'space-between', px: 3, py: 2, borderRadius: 0, fontWeight: 600, color: 'text.primary' }}
-            endIcon={<ExpandMoreRounded sx={{ transform: details ? 'rotate(180deg)' : 'none', transition: 'transform 150ms' }} />}
-          >
-            <Stack direction="row" component="span" sx={{ gap: 1.5, alignItems: 'baseline', flexWrap: 'wrap' }}>
-              <span>{t('Bağlantı ayrıntıları', 'Connection details')}</span>
-              <Typography component="span" variant="body2" sx={{ color: 'text.secondary' }} className="tabular-nums">
-                {formatNumber(stats.total, lang)} {t('bağlantı', 'connections')} · {formatBytes(stats.down)}
-                {stats.failed > 0 && ` · ${formatNumber(stats.failed, lang)} ${t('kurulamadı', 'failed')}`}
-              </Typography>
-            </Stack>
-          </Button>
-          <Collapse in={details} unmountOnExit>
-            <Box sx={{ px: 3, pb: 1, borderTop: '1px solid', borderColor: 'line.main' }}>
-              <Stack direction="row" sx={{ gap: 4, py: 2, flexWrap: 'wrap' }}>
-                <Figure label={t('Şu an açık', 'Open now')} value={formatNumber(stats.active, lang)} />
-                <Figure label={t('Alınan', 'Received')} value={formatBytes(stats.down)} />
-                <Figure label={t('Gönderilen', 'Sent')} value={formatBytes(stats.up)} />
-                <Figure
-                  label={t('Kurulamayan', 'Failed')}
-                  value={formatNumber(stats.failed, lang)}
-                  hint={t('Ad çözülemedi ya da sunucu yanıt vermedi', 'Name not found or no answer from the server')}
-                />
-              </Stack>
-              <TextField
-                size="small"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder={t('Sitelerde ara', 'Search sites')}
-                slotProps={{
-                  htmlInput: { 'aria-label': t('Sitelerde ara', 'Search sites'), spellCheck: false },
-                  input: { startAdornment: <InputAdornment position="start"><SearchRounded sx={{ fontSize: 18 }} /></InputAdornment> },
-                }}
-                sx={{ width: 280, mb: 1 }}
-              />
-            </Box>
-            {hosts.length === 0 ? (
-              <Typography sx={{ color: 'text.secondary', px: 3, pb: 3, pt: 1 }}>
-                {stats.hosts.length === 0
-                  ? state.running
-                    ? t('Henüz Geçit’ten geçen bağlantı yok.', 'Nothing has gone through Geçit yet.')
-                    : t('Geçit’i başlatınca burada görünecek.', 'They’ll show up here once Geçit is running.')
-                  : t('Bu aramayla eşleşen site yok.', 'No site matches this search.')}
-              </Typography>
-            ) : (
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell sx={{ pl: 3 }}>{t('Site', 'Site')}</TableCell>
-                    <TableCell align="right">{t('Bağlantı', 'Connections')}</TableCell>
-                    <TableCell align="right">{t('Alınan', 'Received')}</TableCell>
-                    <TableCell align="right">{t('Gönderilen', 'Sent')}</TableCell>
-                    <TableCell align="right" sx={{ pr: 3 }}>
-                      {t('Son', 'Last')}
-                    </TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {hosts.slice(0, 40).map((h) => (
-                    <TableRow key={h.host} hover>
-                      <TableCell sx={{ pl: 3, fontWeight: 500 }} className="selectable">
-                        <Stack direction="row" sx={{ alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-                          {h.host}
-                          {h.upgraded > 0 && (
-                            <Tooltip title={t('http:// ile istendi, Geçit HTTPS ile indirdi; servis sağlayıcı yavaşlatamaz.', 'Requested over http://, fetched by Geçit over HTTPS, so your ISP can’t throttle it.')}>
-                              <span>
-                                <StatusBadge status="info">HTTPS</StatusBadge>
-                              </span>
-                            </Tooltip>
-                          )}
-                        </Stack>
-                      </TableCell>
-                      <TableCell align="right">{formatNumber(h.connections, lang)}</TableCell>
-                      <TableCell align="right">{formatBytes(h.down)}</TableCell>
-                      <TableCell align="right">{formatBytes(h.up)}</TableCell>
-                      <TableCell align="right" sx={{ pr: 3, color: 'text.secondary' }}>
-                        {formatAgo(h.last, lang)}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
-          </Collapse>
-        </Card>
-
         <DiagnosticsDialog open={report} onClose={() => setReport(false)} />
 
         {state.error && (
@@ -374,18 +260,4 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
       </Stack>
     </>
   );
-}
-
-function Figure({ label, value, hint }: { label: string; value: string; hint?: string }) {
-  const body = (
-    <Box>
-      <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-        {label}
-      </Typography>
-      <Typography sx={{ fontWeight: 700, fontSize: 20 }} className="tabular-nums">
-        {value}
-      </Typography>
-    </Box>
-  );
-  return hint ? <Tooltip title={hint}>{body}</Tooltip> : body;
 }

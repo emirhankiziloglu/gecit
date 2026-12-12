@@ -4,7 +4,7 @@
 use crate::config::Config;
 use crate::engine::desync::Strategy;
 use crate::engine::probe::{Outcome, Report};
-use crate::engine::{doh, normalize_domain, Engine, HostStat, Live, Stats};
+use crate::engine::{doh, normalize_domain, Engine, Live, Stats};
 use crate::system;
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -74,11 +74,9 @@ pub struct State {
 #[derive(Serialize)]
 struct StatsView {
     total: u64,
-    active: u64,
     failed: u64,
-    up: u64,
-    down: u64,
-    hosts: Vec<HostStat>,
+    /// When Discord's traffic last went through Geçit (ms), if it did.
+    discord_seen: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -253,11 +251,8 @@ impl Core {
             default_domains: crate::config::DEFAULT_DOMAINS.iter().map(|d| d.to_string()).collect(),
             stats: StatsView {
                 total: s.total.load(Ordering::Relaxed),
-                active: s.active.load(Ordering::Relaxed),
                 failed: s.failed.load(Ordering::Relaxed),
-                up: s.up.load(Ordering::Relaxed),
-                down: s.down.load(Ordering::Relaxed),
-                hosts: s.hosts.lock().unwrap().clone(),
+                discord_seen: Some(s.discord_seen.load(Ordering::Relaxed)).filter(|t| *t > 0),
             },
             probe: ProbeView {
                 running: probe.running,

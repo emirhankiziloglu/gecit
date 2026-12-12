@@ -68,13 +68,6 @@ export function strategyText(s: Strategy, lang: Lang): { name: string; desc: str
 
 const LOCALES: Record<Lang, string> = { tr: 'tr-TR', en: 'en-US', ru: 'ru-RU', es: 'es-ES' };
 
-export function formatBytes(n: number): string {
-  if (n >= 1 << 30) return `${(n / (1 << 30)).toFixed(1)} GB`;
-  if (n >= 1 << 20) return `${(n / (1 << 20)).toFixed(1)} MB`;
-  if (n >= 1 << 10) return `${Math.round(n / 1024)} KB`;
-  return `${n} B`;
-}
-
 export function formatAgo(ms: number, lang: Lang, now = Date.now()): string {
   const s = Math.max(0, Math.round((now - ms) / 1000));
   if (s < 10) return translate(lang, 'şimdi', 'just now');

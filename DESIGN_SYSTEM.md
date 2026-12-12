@@ -49,8 +49,9 @@ uppercase buttons, motion 120–250 ms.
   thing to do when it doesn't.
 - **Durum, Discord's three services:** which part of Discord fails, when one does.
 - **Durum, "Bir site açılmıyor mu?":** the way to the site test.
-- **Durum, connection details (closed):** totals and the searchable site list,
-  for checking that a site really went through.
+- No connection list or traffic totals: they answered no question the verdict
+  and the site test don't, and a list of visited sites is the most private
+  thing the app could keep. Only "Discord's traffic last went through …".
 - **Siteler, site test:** a site tried every way, with the next step
   (add to the list, remove an exception, switch method, WARP).
 - **Siteler, exceptions (all-sites mode):** banks, work VPNs and sites that

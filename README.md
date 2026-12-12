@@ -67,8 +67,8 @@ kurmadan önce sorar. Kapatmak için **Ayarlar → Güncellemeler**.
 Geçit'in sayfaları:
 
 - **Durum:** tek cümlelik cevap (Geçit çalışıyor · Discord erişilebilir) ve bir şey ters gidiyorsa yapılacak
-  tek şey (Başlat, çalışan yönteme geç, WARP…). Altında Discord'un üç servisi; bağlantı ayrıntıları kapalı
-  durur, açınca hangi sitelerin Geçit'ten geçtiği aranabilir.
+  tek şey (Başlat, çalışan yönteme geç, WARP…). Altında Discord'un üç servisi. Geçit hangi sitelere
+  gittiğinin listesini tutmaz; yalnızca Discord trafiğinin en son ne zaman geçtiğini bilir.
 - **Siteler:** **Bir site açılmıyor mu?** Adresini yaz; Geçit onu her yolla dener, doğrudan engelli mi, hangi
   yöntem açıyor söyler ve gerekeni önerir (listeye ekle, yönteme geç, WARP). Tüm siteler modunda
   **Geçit'ten geçmesin** listesi (banka, iş VPN'i, sorun çıkaran site); liste modunda hazır listeler ve kendi
@@ -196,8 +196,7 @@ boyunca yeniden denemez. Yalnızca GET ve HEAD istekleri yükseltilir; kaldığ�
 
 Windows proxy ayarı açıkken tüm `http://` adresleri (yerel ağ hariç) Geçit'ten geçer. Windows proxy
 ayarına uymayan programlar (bazı oyun başlatıcıları gibi) bundan yararlanamaz; onlara Geçit'i HTTP ya da
-SOCKS5 proxy olarak elle verebilirsin. Durum → Bağlantı ayrıntıları listesinde yükseltilen siteler "HTTPS'e yükseltildi"
-etiketiyle görünür. **Ayarlar → HTTP indirmelerini HTTPS'e yükselt** ile kapatılabilir.
+SOCKS5 proxy olarak elle verebilirsin. **Ayarlar → HTTP indirmelerini HTTPS'e yükselt** ile kapatılabilir.
 
 ## WARP: tüm trafik şifreli
 
@@ -317,9 +316,10 @@ small Rust program: no services, drivers, DLL injection or administrator rights.
   `--proxy-server`.
 - A site test ("A site won't open?": tried every way, with the next step) and, in all-sites mode, a list of
   sites that never go through Geçit (a bank, a work VPN).
-- A Material UI window (Tauri 2 + React): a status page with a one-line verdict, per-service reachability, the sites that
-  went through Geçit, strategy results, a site list with presets, light and dark themes, Turkish, English, Russian and Spanish,
-  and a notification-area icon.
+- A Material UI window (Tauri 2 + React): a status page with a one-line verdict and per-service reachability,
+  strategy results, a site list with presets, light and dark themes, Turkish, English, Russian and Spanish,
+  and a notification-area icon. No list of visited sites is kept: only counts and when Discord's traffic last
+  went through.
 - HTTP → HTTPS upgrade: Türk Telekom throttles plain HTTP downloads (0.31 MB/s measured, 62 MB/s for the
   same file over HTTPS). Geçit fetches `http://` downloads from the same server over HTTPS (71 MB/s through
   Geçit), falling back to HTTP when the server can't.

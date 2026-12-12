@@ -4,16 +4,6 @@ import { useCallback, useEffect, useState } from 'react';
 export type Strategy = 'none' | 'tlsrec-sni' | 'tlsrec-sni-one-segment' | 'tlsrec-multi' | 'tcp-sni';
 export const BYPASSES: Strategy[] = ['tlsrec-sni', 'tlsrec-sni-one-segment', 'tlsrec-multi', 'tcp-sni'];
 
-export interface HostStat {
-  host: string;
-  connections: number;
-  up: number;
-  down: number;
-  /** Connections asked for over HTTP and fetched over HTTPS. */
-  upgraded: number;
-  last: number;
-}
-
 export interface ProbeResult {
   host: string;
   outcome: 'ok' | 'blocked' | 'offline';
@@ -63,7 +53,8 @@ export interface GecitState {
   discord_restarted_at: number | null;
   /** When the network last changed (the methods were tested again then). */
   network_changed_at: number | null;
-  stats: { total: number; active: number; failed: number; up: number; down: number; hosts: HostStat[] };
+  /** This session: connections, failed ones, when Discord's traffic last went through (ms). */
+  stats: { total: number; failed: number; discord_seen: number | null };
   probe: {
     running: boolean;
     at: number | null;
@@ -135,20 +126,6 @@ export const api = {
   diagnostics: () => call<string>('diagnostics'),
 };
 
-/** Discord's domains (as in the preset): traffic to them is Discord's. */
-export const DISCORD_DOMAINS = ['discord.com', 'discordapp.com', 'discordapp.net', 'discord.gg', 'discord.media', 'discordcdn.com', 'discord.dev', 'discord.new', 'discord.gift', 'discordstatus.com', 'dis.gd'];
-
-/** The last time Discord traffic went through Geçit (ms), if it did. */
-export function lastDiscordTraffic(hosts: HostStat[]): number | null {
-  const times = hosts
-    .filter((h) => {
-      const name = h.host.replace(/:\d+$/, '');
-      return DISCORD_DOMAINS.some((d) => name === d || name.endsWith(`.${d}`));
-    })
-    .map((h) => h.last);
-  return times.length ? Math.max(...times) : null;
-}
-
 /** The backend's state, read every `ms`; `refresh` reads it now. */
 export function useGecit(ms = 1000) {
   const [state, setState] = useState<GecitState | null>(null);
@@ -173,7 +150,7 @@ export function useGecit(ms = 1000) {
 
 const now = Date.now();
 const mockState: GecitState = {
-  version: '0.10.6',
+  version: '0.10.7',
   platform: 'windows',
   running: true,
   port: 10801,
@@ -189,7 +166,7 @@ const mockState: GecitState = {
   close_to_tray: true,
   auto_update: true,
   restart_discord_at_start: true,
-  update: { status: 'idle', latest: '0.10.7', page: 'https://github.com/emirhankiziloglu/gecit/releases/latest', progress: null, error: null, checked_at: now - 60_000, can_install: true },
+  update: { status: 'idle', latest: '0.10.8', page: 'https://github.com/emirhankiziloglu/gecit/releases/latest', progress: null, error: null, checked_at: now - 60_000, can_install: true },
   language: 'tr',
   theme: 'system',
   domains: ['discord.com', 'discordapp.com', 'discordapp.net', 'discord.gg', 'discord.media', 'discordcdn.com', 'roblox.com', 'rbxcdn.com', 'wattpad.com'],
@@ -198,21 +175,7 @@ const mockState: GecitState = {
   network_changed_at: now - 90_000,
   default_domains: ['discord.com', 'discordapp.com', 'discordapp.net', 'discord.gg', 'discord.media', 'discordcdn.com', 'discord.dev', 'discord.new', 'discord.gift', 'discordstatus.com', 'dis.gd', 'roblox.com', 'rbxcdn.com', 'rbx.com', 'wattpad.com'],
   pac_url: 'http://127.0.0.1:10801/gecit.pac?v=f5c1be20',
-  stats: {
-    total: 128,
-    active: 9,
-    failed: 0,
-    up: 1_840_000,
-    down: 48_300_000,
-    hosts: [
-      { host: 'dl.google.com:80', connections: 8, up: 9_000, down: 1_520_000_000, upgraded: 8, last: now - 2_000 },
-      { host: 'gateway.discord.gg', connections: 2, up: 210_000, down: 9_800_000, upgraded: 0, last: now - 4_000 },
-      { host: 'cdn.discordapp.com', connections: 61, up: 380_000, down: 31_200_000, upgraded: 0, last: now - 9_000 },
-      { host: 'discord.com', connections: 44, up: 1_120_000, down: 5_100_000, upgraded: 0, last: now - 15_000 },
-      { host: 'media.discordapp.net', connections: 19, up: 120_000, down: 2_150_000, upgraded: 0, last: now - 62_000 },
-      { host: 'discord:80', connections: 2, up: 10_000, down: 50_000, upgraded: 0, last: now - 600_000 },
-    ],
-  },
+  stats: { total: 128, failed: 0, discord_seen: now - 4_000 },
   probe: {
     running: false,
     at: now - 120_000,

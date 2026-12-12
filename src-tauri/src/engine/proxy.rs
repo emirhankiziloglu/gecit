@@ -254,12 +254,10 @@ async fn http(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats>)
     // pipelined): the HTTPS try sends just the head.
     if upgrade && !excluded && port == 80 && super::upgrade::upgradable(method) && rest.is_empty() && !has_body(&head) {
         if let Some((tls, answer)) = super::upgrade::try_https(&host, &super::upgrade::origin_form(&head, &host, port), strategy).await {
-            let key = super::host_key(&host, port);
-            stats.note(&host, port);
-            stats.note_upgrade(&key);
+            stats.note(&host);
             log::debug!("{host}: HTTP request fetched over HTTPS");
             client.write_all(&answer).await?;
-            return pipe(client, tls, &stats, &key, 0, 0).await;
+            return pipe(client, tls).await;
         }
     }
     let mut upstream = match connect(&host, port, &stats, 0, &live).await {
@@ -278,8 +276,8 @@ async fn http(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats>)
     }
     upstream.write_all(out.as_bytes()).await?;
     upstream.write_all(&rest).await?;
-    stats.note(&host, port);
-    pipe(client, upstream, &stats, &super::host_key(&host, port), 0, 0).await
+    stats.note(&host);
+    pipe(client, upstream).await
 }
 
 /// A plain HTTP request head with its Host header's name in mixed case
@@ -416,9 +414,8 @@ pub fn local_address(ip: &std::net::IpAddr) -> bool {
 /// The first flight (the ClientHello, sent the strategy's way), then both
 /// directions untouched.
 async fn relay(mut client: TcpStream, mut upstream: TcpStream, mut first: Vec<u8>, host: &str, port: u16, live: Arc<RwLock<Live>>, stats: Arc<Stats>) -> io::Result<()> {
-    stats.note(host, port);
+    stats.note(host);
     let key = super::host_key(host, port);
-    let mut sent = 0u64;
     if first.is_empty() {
         // TLS clients speak first; should the server instead, just relay.
         let mut buf = vec![0u8; 16 * 1024];
@@ -456,13 +453,13 @@ async fn relay(mut client: TcpStream, mut upstream: TcpStream, mut first: Vec<u8
             // Kept out of Geçit by the user, yet sent here (a program using
             // the manual proxy): passed along untouched.
             upstream.write_all(&first).await?;
-            return pipe(client, upstream, &stats, &key, first.len() as u64, 0).await;
+            return pipe(client, upstream).await;
         }
         if !tls::whole_handshake(hello) {
             // A ClientHello going on in more records (very large): waiting
             // for the server's answer before passing the rest would stall it.
             send_hello(&mut upstream, hello, rest, chosen).await?;
-            return pipe(client, upstream, &stats, &key, first.len() as u64, 0).await;
+            return pipe(client, upstream).await;
         }
         let way = learned(&key).unwrap_or(chosen);
         let mut plan = attempts(way, listed);
@@ -523,7 +520,7 @@ async fn relay(mut client: TcpStream, mut upstream: TcpStream, mut first: Vec<u8
                         }
                         learn(&key, strategy, chosen);
                         client.write_all(&reply[..n]).await?;
-                        return pipe(client, up, &stats, &key, first.len() as u64, n as u64).await;
+                        return pipe(client, up).await;
                     }
                     // This server won't take a ClientHello in pieces of TLS
                     // records; other record splits won't do either.
@@ -551,48 +548,31 @@ async fn relay(mut client: TcpStream, mut upstream: TcpStream, mut first: Vec<u8
         };
         if excluded {
             upstream.write_all(&first).await?;
-            return pipe(client, upstream, &stats, &key, first.len() as u64, 0).await;
+            return pipe(client, upstream).await;
         }
         let head_text = String::from_utf8_lossy(&first[..end]).into_owned();
         let method = head_text.split(' ').next().unwrap_or_default();
         if upgrade && port == 80 && super::upgrade::upgradable(method) && first.len() == end && !has_body(&head_text) {
             if let Some((mut tls, answer)) = super::upgrade::try_https(host, &super::upgrade::origin_form(&head_text, host, port), strategy).await {
-                stats.note_upgrade(&key);
                 log::debug!("{host}: HTTP request (tunnel) fetched over HTTPS");
                 drop(upstream);
                 tls.write_all(&first[end..]).await?;
                 client.write_all(&answer).await?;
-                return pipe(client, tls, &stats, &key, first.len() as u64, 0).await;
+                return pipe(client, tls).await;
             }
         }
         let head = disguise_http(&String::from_utf8_lossy(&first[..end]), false);
         upstream.write_all(head.as_bytes()).await?;
         upstream.write_all(&first[end..]).await?;
-        sent = first.len() as u64;
     } else if !first.is_empty() {
         upstream.write_all(&first).await?;
-        sent = first.len() as u64;
     }
-    pipe(client, upstream, &stats, &key, sent, 0).await
+    pipe(client, upstream).await
 }
 
-/// Both directions untouched until either side closes. `sent`, `received`:
-/// bytes already passed along each way.
-async fn pipe<U: AsyncRead + AsyncWrite + Unpin>(mut client: TcpStream, mut upstream: U, stats: &Stats, key: &str, sent: u64, received: u64) -> io::Result<()> {
-    // Counted while open, also when the task is dropped (Geçit stopping).
-    struct Open<'a>(&'a Stats);
-    impl Drop for Open<'_> {
-        fn drop(&mut self) {
-            self.0.active.fetch_sub(1, Ordering::Relaxed);
-        }
-    }
-    stats.active.fetch_add(1, Ordering::Relaxed);
-    let open = Open(stats);
-    let r = tokio::io::copy_bidirectional(&mut client, &mut upstream).await;
-    drop(open);
-    let (up, down) = r.as_ref().map_or((0, 0), |&(u, d)| (u, d));
-    stats.add_bytes(key, sent + up, received + down);
-    r.map(|_| ())
+/// Both directions untouched until either side closes.
+async fn pipe<U: AsyncRead + AsyncWrite + Unpin>(mut client: TcpStream, mut upstream: U) -> io::Result<()> {
+    tokio::io::copy_bidirectional(&mut client, &mut upstream).await.map(|_| ())
 }
 
 // ---- Trying again ----

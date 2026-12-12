@@ -16,7 +16,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useCallback, useEffect, useState } from 'react';
-import { api, lastDiscordTraffic, type DiscordInstall } from '../api';
+import { api, type DiscordInstall } from '../api';
 import type { PageProps } from '../App';
 import { useNotify } from '../App';
 import { formatAgo, useLang, useT } from '../i18n';
@@ -53,7 +53,7 @@ function CopyRow({ label, value, last }: { label: string; value: string; last?: 
 export default function Apps({ state, go }: PageProps) {
   const t = useT();
   const lang = useLang();
-  const discordSeen = lastDiscordTraffic(state.stats.hosts);
+  const discordSeen = state.stats.discord_seen;
   const notify = useNotify();
   const [installs, setInstalls] = useState<DiscordInstall[] | null>(null);
   const [confirm, setConfirm] = useState<DiscordInstall | null>(null);
