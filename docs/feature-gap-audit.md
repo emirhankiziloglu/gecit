@@ -70,7 +70,7 @@ Status before this work, then **now** (2026-12-13, branch `trustdpi-next`; see t
 | P0.3 conflict detection | **implemented** | leftover proxy, another proxy / policy, port taken, captive portal; fixes: put the proxy back, open the sign-in page | `proxy_places_hide_addresses`; live run |
 | P0.3 repair preview with rollback | **partial** | only "put the proxy setting back" (it was already reversible); no other automatic repair | |
 | P0.3 JSON export, redacted | **implemented** | Doctor → Save as JSON (Downloads), `--report --json` | `export_takes_only_json` |
-| P0.4 network profiles, last known good | **implemented** | `profiles.rs`, Settings → Networks | `ids_say_nothing_and_follow_the_subnet`, `last_known_good_and_the_cap` |
+| P0.4 network profiles, last known good | **implemented** (limit: two networks on the same IPv4 /24 look like one; the test right after corrects the method) | `profiles.rs`, Settings → Networks | `ids_say_nothing_and_follow_the_subnet`, `last_known_good_and_the_cap` |
 | P0.4 profile import/export | **implemented** (inside the settings export) | Settings → Backup | manual (mock) |
 | P0.5 signed manifests | **implemented, inactive** until the owner's key exists | `update.rs` `verify_manifest`, `release.yml` | `signed_manifests` |
 | P0.5 Authenticode / notarization | **blocked** | needs certificates | |
