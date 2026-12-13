@@ -92,6 +92,13 @@ pub fn validate_url(input: &str) -> Result<String, String> {
     if url.host_str().map_or(true, str::is_empty) || !url.username().is_empty() || url.password().is_some() {
         return Err("no host, or a user name in it".into());
     }
+    // Not this computer (TRustDPI itself, or another local service). A
+    // resolver on the home network (a router, a Pi-hole) is fine.
+    let host = url.host_str().unwrap_or("").trim_start_matches('[').trim_end_matches(']').trim_end_matches('.').to_ascii_lowercase();
+    let this_computer = host == "localhost" || host.ends_with(".localhost") || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified());
+    if this_computer {
+        return Err("it can't be this computer (localhost)".into());
+    }
     if url.query().is_some() || url.fragment().is_some() {
         return Err("give the address without ?name=… (TRustDPI adds that)".into());
     }
@@ -226,6 +233,10 @@ mod tests {
         assert!(validate_url("https://u:p@dns.example/q").is_err());
         assert!(validate_url("https://dns.example/q?name=x").is_err());
         assert!(validate_url("dns.example").is_err());
+        assert!(validate_url("https://127.0.0.1/dns-query").is_err());
+        assert!(validate_url("https://localhost/dns-query").is_err());
+        assert!(validate_url("https://[::1]/dns-query").is_err());
+        assert!(validate_url("https://192.168.1.1/dns-query").is_ok());
         assert!(validate_url(&format!("https://{}.example/", "a".repeat(250))).is_err());
     }
 

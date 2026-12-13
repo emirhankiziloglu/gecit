@@ -37,6 +37,13 @@ jobs:
             $hash = (Get-FileHash -Algorithm SHA256 $f.FullName).Hash.ToLower()
             [IO.File]::WriteAllText("$($f.FullName).sha256", "$hash  $($f.Name)`n")
           }
+      # The files as built, for the Mac job to sign (not what's in the
+      # release by then, which could have been replaced).
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: dist-release/*.exe
+          retention-days: 1
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -76,27 +83,41 @@ jobs:
           cp "src-tauri/target/universal-apple-darwin/release/bundle/dmg/Gecit_${v}_universal.dmg" "dist-mac/Gecit-${v}-macOS.dmg"
           (cd dist-mac && shasum -a 256 "Gecit-${v}-macOS.dmg" > "Gecit-${v}-macOS.dmg.sha256")
           gh release upload "$GITHUB_REF_NAME" dist-mac/*
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-release
+          path: signing
       - name: Sign the release manifest
-        # Every file's name, size and SHA-256, signed with the publisher's
-        # minisign key (the app checks it with the public key built in).
-        # Without the secret the release goes out unsigned, as before.
+        # Every file's name, size and SHA-256 (the files as built in this
+        # run, not as downloaded from the release), signed with the
+        # publisher's minisign key; the app checks it with the public key
+        # built in. Without the secret: unsigned, as before, unless the app
+        # already has a key built in (then it couldn't update), which fails.
         env:
           GH_TOKEN: ${{ github.token }}
           MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
         run: |
           if [ -z "$MINISIGN_SECRET_KEY" ]; then
-            echo "::warning::MINISIGN_SECRET_KEY isn't set: this release has no signed manifest"
-            exit 0
+            if grep -q 'const RELEASE_KEYS: &\[&str\] = &\[\];' src-tauri/src/update.rs; then
+              echo "::warning::MINISIGN_SECRET_KEY isn't set: this release has no signed manifest"
+              exit 0
+            fi
+            echo "::error::The app checks signatures (RELEASE_KEYS), but MINISIGN_SECRET_KEY isn't set"
+            exit 1
           fi
           brew install minisign
-          mkdir -p signing && cd signing
-          gh release download "$GITHUB_REF_NAME" --pattern '*'
           v="${GITHUB_REF_NAME#v}"
+          cp "dist-mac/Gecit-${v}-macOS.dmg" signing/
+          cd signing
           python3 - "$v" <<'PY'
           import hashlib, json, os, sys
-          files = sorted(f for f in os.listdir('.') if not f.endswith('.sha256') and not f.startswith('manifest.json'))
+          v = sys.argv[1]
+          files = [f"Gecit-Setup-{v}.exe", f"gecit-{v}-portable.exe", f"Gecit-{v}-macOS.dmg"]
+          missing = [f for f in files if not os.path.isfile(f)]
+          if missing:
+              sys.exit(f"missing build files: {missing}")
           assets = [{"name": f, "size": os.path.getsize(f), "sha256": hashlib.sha256(open(f, 'rb').read()).hexdigest()} for f in files]
-          json.dump({"version": sys.argv[1], "assets": assets}, open('manifest.json', 'w'), indent=1)
+          json.dump({"version": v, "assets": assets}, open('manifest.json', 'w'), indent=1)
           PY
           printf '%s\n' "$MINISIGN_SECRET_KEY" > ../release.key
           minisign -S -s ../release.key -m manifest.json -t "TRustDPI $GITHUB_REF_NAME"

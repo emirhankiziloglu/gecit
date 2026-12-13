@@ -32,26 +32,35 @@ export default function DnsSection({ state, refresh }: { state: GecitState; refr
   const dns = state.dns;
   const [custom, setCustom] = useState('');
   const [checking, setChecking] = useState(false);
+  // One list edit at a time: each starts from the list the last one saved.
+  const [saving, setSaving] = useState(false);
   const active = dns.resolvers.filter((r) => r.active).map((r) => r.url);
 
-  const set = async (key: string, value: unknown, done?: string) => {
+  /** Saves; whether it worked. */
+  const set = async (key: string, value: unknown, done?: string): Promise<boolean> => {
+    let ok = true;
     try {
       await api.set(key, value);
       if (done) notify(done);
     } catch (e) {
       notify(String(e), 'error');
+      ok = false;
     }
     await refresh();
+    return ok;
   };
 
-  const toggle = (url: string, on: boolean) => set('dns_resolvers', on ? [...active, url] : active.filter((u) => u !== url));
+  const toggle = async (url: string, on: boolean) => {
+    setSaving(true);
+    await set('dns_resolvers', on ? [...active, url] : active.filter((u) => u !== url));
+    setSaving(false);
+  };
 
   const add = async () => {
     setChecking(true);
     try {
       const url = await api.checkResolver(custom);
-      await set('dns_resolvers', [...active, url], t('Çözümleyici eklendi', 'Resolver added'));
-      setCustom('');
+      if (await set('dns_resolvers', [...active, url], t('Çözümleyici eklendi', 'Resolver added'))) setCustom('');
     } catch (e) {
       notify(t('Eklenemedi: {error}', 'Couldn’t add it: {error}', { error: String(e) }), 'error');
     }
@@ -130,7 +139,7 @@ export default function DnsSection({ state, refresh }: { state: GecitState; refr
                     <Checkbox
                       size="small"
                       checked={r.active}
-                      disabled={lastActive || !state.doh}
+                      disabled={lastActive || !state.doh || saving}
                       onChange={(_, v) => toggle(r.url, v)}
                       slotProps={{ input: { 'aria-label': t('{name} kullanılsın', 'Use {name}', { name: r.name }) } }}
                     />
@@ -169,7 +178,7 @@ export default function DnsSection({ state, refresh }: { state: GecitState; refr
                     {!r.preset && (
                       <Tooltip title={t('Kaldır', 'Remove')}>
                         <span>
-                          <IconButton size="small" disabled={lastActive} aria-label={t('{name} kaldır', 'Remove {name}', { name: r.name })} onClick={() => toggle(r.url, false)}>
+                          <IconButton size="small" disabled={lastActive || saving} aria-label={t('{name} kaldır', 'Remove {name}', { name: r.name })} onClick={() => toggle(r.url, false)}>
                             <CloseRounded sx={{ fontSize: 18 }} />
                           </IconButton>
                         </span>
@@ -200,7 +209,7 @@ export default function DnsSection({ state, refresh }: { state: GecitState; refr
           sx={{ flex: 1, maxWidth: 440 }}
           disabled={!state.doh}
         />
-        <Button type="submit" variant="outlined" startIcon={checking ? <CircularProgress size={14} color="inherit" /> : <AddRounded />} disabled={!custom.trim() || checking || !state.doh}>
+        <Button type="submit" variant="outlined" startIcon={checking ? <CircularProgress size={14} color="inherit" /> : <AddRounded />} disabled={!custom.trim() || checking || saving || !state.doh}>
           {checking ? t('Deneniyor', 'Testing') : t('Ekle', 'Add')}
         </Button>
       </Stack>
