@@ -49,10 +49,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          # A draft until the Mac app is in it too: Geçit offers an update
+          # A draft until the Mac app is in it too: TRustDPI offers an update
           # only once every platform's file is there.
           gh release create "${{ github.ref_name }}" (Get-ChildItem dist-release | ForEach-Object FullName) `
-            --title "Geçit ${{ github.ref_name }}" --generate-notes --draft
+            --title "TRustDPI ${{ github.ref_name }}" --generate-notes --draft
 
   macos:
     # After the Windows job has made the (draft) release: adds the Mac app
