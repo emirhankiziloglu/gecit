@@ -200,7 +200,11 @@ export default function Settings({ state, refresh }: PageProps) {
           />
           <SettingRow
             title={t('Açık kaynak, MIT lisanslı', 'Open source, MIT licensed')}
-            description={t('Kaynak kodu, sürüm notları ve sorun bildirme GitHub’da.', 'Source code, release notes and issue reports are on GitHub.')}
+            description={`${t('Kaynak kodu, sürüm notları ve sorun bildirme GitHub’da.', 'Source code, release notes and issue reports are on GitHub.')} ${
+              u.verification === 'signed'
+                ? t('Güncellemeler yayıncının imzasıyla doğrulanır.', 'Updates are verified against the publisher’s signature.')
+                : t('Güncellemeler SHA-256 ile denetlenir; imzalı sürümler henüz yok.', 'Updates are checked by SHA-256; signed releases aren’t set up yet.')
+            }`}
             last
             control={
               <Button variant="outlined" onClick={() => api.openUrl(REPO)}>

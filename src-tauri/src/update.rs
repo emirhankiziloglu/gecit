@@ -38,6 +38,9 @@ pub struct UpdateView {
     pub checked_at: Option<u64>,
     /// Whether this copy can replace itself (not one run from a build folder).
     pub can_install: bool,
+    /// How a download is checked: "signed" (the release's manifest, signed
+    /// with the publisher's key) or "checksum" (SHA-256 alone: no key yet).
+    pub verification: &'static str,
 }
 
 struct Found {
@@ -47,6 +50,8 @@ struct Found {
     file: Option<(String, String)>,
     /// The address of that file's `.sha256`.
     checksum: Option<String>,
+    /// The addresses of the signed manifest and its signature.
+    manifest: Option<(String, String)>,
 }
 
 struct Updater {
@@ -56,7 +61,21 @@ struct Updater {
 
 fn updater() -> &'static Mutex<Updater> {
     static U: OnceLock<Mutex<Updater>> = OnceLock::new();
-    U.get_or_init(|| Mutex::new(Updater { view: UpdateView { status: "idle", latest: None, page: None, progress: None, error: None, checked_at: None, can_install: kind().is_some() }, found: None }))
+    U.get_or_init(|| {
+        Mutex::new(Updater {
+            view: UpdateView {
+                status: "idle",
+                latest: None,
+                page: None,
+                progress: None,
+                error: None,
+                checked_at: None,
+                can_install: kind().is_some(),
+                verification: if RELEASE_KEYS.is_empty() { "checksum" } else { "signed" },
+            },
+            found: None,
+        })
+    })
 }
 
 pub fn view() -> UpdateView {
@@ -189,8 +208,9 @@ async fn latest() -> Result<Option<Found>, String> {
     let url_of = |name: &str| assets.iter().find(|a| a["name"].as_str() == Some(name)).and_then(|a| a["browser_download_url"].as_str()).map(str::to_string);
     let file = kind().map(|k| file_name(&k, &version)).and_then(|name| Some((name.clone(), url_of(&name)?)));
     let checksum = file.as_ref().and_then(|(name, _)| url_of(&format!("{name}.sha256")));
+    let manifest = url_of(MANIFEST).zip(url_of(&format!("{MANIFEST}.minisig")));
     let page = release["html_url"].as_str().map_or_else(|| format!("https://github.com/{REPO}/releases/latest"), str::to_string);
-    Ok(Some(Found { version, page, file, checksum }))
+    Ok(Some(Found { version, page, file, checksum, manifest }))
 }
 
 /// An update being installed (until TRustDPI closes for it, or it fails).
@@ -236,14 +256,31 @@ fn install_inner() -> Result<Installed, String> {
     if updater().lock().unwrap_or_else(|e| e.into_inner()).found.is_none() {
         check()?;
     }
-    let (version, file, checksum) = {
+    let (version, file, checksum, manifest) = {
         let u = updater().lock().unwrap_or_else(|e| e.into_inner());
         let f = u.found.as_ref().ok_or("TRustDPI is up to date")?;
-        (f.version.clone(), f.file.clone(), f.checksum.clone())
+        (f.version.clone(), f.file.clone(), f.checksum.clone(), f.manifest.clone())
     };
     let kind = kind().ok_or("this copy of TRustDPI can't update itself; download the new version from GitHub")?;
     let (name, url) = file.ok_or_else(|| format!("the {version} release has no {}", file_name(&kind, &version)))?;
-    let checksum = checksum.ok_or_else(|| format!("the {version} release has no checksum for {name}"))?;
+    // What the file must be: from the signed manifest once a key is set
+    // (and then nothing else will do), else from its .sha256.
+    let expected = if RELEASE_KEYS.is_empty() {
+        let url = checksum.ok_or_else(|| format!("the {version} release has no checksum for {name}"))?;
+        let text = block_on(fetch_text(&url)).and_then(|r| r)?;
+        let sha = text.split_whitespace().next().unwrap_or_default().to_ascii_lowercase();
+        if !is_sha256(&sha) {
+            return Err("the release's checksum file is unreadable".into());
+        }
+        Expected { sha256: sha, size: None }
+    } else {
+        let (manifest_url, signature_url) = manifest.ok_or_else(|| format!("the {version} release isn't signed; not installing it"))?;
+        let text = block_on(fetch_text(&manifest_url)).and_then(|r| r)?;
+        let signature = block_on(fetch_text(&signature_url)).and_then(|r| r)?;
+        let (sha256, size) = verify_manifest(&text, &signature, RELEASE_KEYS, &version, &name)?;
+        log::info!("update: the {version} manifest's signature is good");
+        Expected { sha256, size: Some(size) }
+    };
 
     set(|v| {
         v.status = "downloading";
@@ -253,7 +290,7 @@ fn install_inner() -> Result<Installed, String> {
     let dir = download_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(&name);
-    block_on(download(&url, &checksum, &path)).and_then(|r| r)?;
+    block_on(download(&url, &expected, &path)).and_then(|r| r)?;
     log::info!("update: {name} downloaded and checked");
 
     set(|v| {
@@ -290,14 +327,23 @@ fn old_exe(exe: &Path) -> PathBuf {
     exe.with_extension("old.exe")
 }
 
-async fn download(url: &str, checksum_url: &str, path: &Path) -> Result<(), String> {
+/// What a download must hash to (and weigh, when the manifest says).
+struct Expected {
+    sha256: String,
+    size: Option<u64>,
+}
+
+async fn fetch_text(url: &str) -> Result<String, String> {
+    client()?.get(url).send().await.and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?.text().await.map_err(|e| e.to_string())
+}
+
+fn is_sha256(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+async fn download(url: &str, expected: &Expected, path: &Path) -> Result<(), String> {
     use sha2::{Digest, Sha256};
     let client = client()?;
-    let expected = client.get(checksum_url).send().await.and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?.text().await.map_err(|e| e.to_string())?;
-    let expected = expected.split_whitespace().next().unwrap_or_default().to_ascii_lowercase();
-    if expected.len() != 64 {
-        return Err("the release's checksum file is unreadable".into());
-    }
     let mut response = client.get(url).send().await.and_then(|r| r.error_for_status()).map_err(|e| format!("download: {e}"))?;
     let total = response.content_length();
     let mut file = std::fs::File::create(path).map_err(|e| e.to_string())?;
@@ -309,6 +355,12 @@ async fn download(url: &str, checksum_url: &str, path: &Path) -> Result<(), Stri
         file.write_all(&chunk).map_err(|e| e.to_string())?;
         hasher.update(&chunk);
         got += chunk.len() as u64;
+        // Bigger than the manifest says: stop now.
+        if expected.size.is_some_and(|s| got > s) {
+            drop(file);
+            let _ = std::fs::remove_file(path);
+            return Err("the download is bigger than the signed manifest says; nothing was changed".into());
+        }
         if let Some(total) = total.filter(|t| *t > 0) {
             set(|v| v.progress = Some((got as f64 / total as f64).min(1.0)));
         }
@@ -316,11 +368,62 @@ async fn download(url: &str, checksum_url: &str, path: &Path) -> Result<(), Stri
     file.flush().map_err(|e| e.to_string())?;
     drop(file);
     let actual = format!("{:x}", hasher.finalize());
-    if actual != expected {
+    if actual != expected.sha256 || expected.size.is_some_and(|s| s != got) {
         let _ = std::fs::remove_file(path);
-        return Err(format!("the download doesn't match its checksum ({actual} ≠ {expected}); nothing was changed"));
+        return Err(format!("the download doesn't match {} ({actual} ≠ {}); nothing was changed", if expected.size.is_some() { "the signed manifest" } else { "its checksum" }, expected.sha256));
     }
     Ok(())
+}
+
+// ---- Signed releases ----
+//
+// A .sha256 next to the file only proves the download wasn't damaged: whoever
+// can change the release can change both. Each release also carries
+// `manifest.json` (version, and each file's name, size and SHA-256), signed in
+// CI with the publisher's minisign (Ed25519) key; the public key is built in
+// here. Once a key is set, an update is installed only if the signature is
+// good, the manifest is for the version offered (newer than this one, so no
+// downgrade) and the file matches it. Two keys may be listed while one
+// replaces the other.
+
+/// The manifest's file name in a release.
+const MANIFEST: &str = "manifest.json";
+
+/// The publisher's public keys (minisign, base64 as in its .pub file's second
+/// line). Empty until the owner makes the key: see docs/next-release-checklist.md.
+const RELEASE_KEYS: &[&str] = &[];
+
+#[derive(serde::Deserialize)]
+struct Manifest {
+    version: String,
+    assets: Vec<ManifestAsset>,
+}
+
+#[derive(serde::Deserialize)]
+struct ManifestAsset {
+    name: String,
+    size: u64,
+    sha256: String,
+}
+
+/// The manifest's word on `name` in release `version`: its SHA-256 and
+/// size, if the signature is one of `keys`' and everything fits.
+fn verify_manifest(text: &str, signature: &str, keys: &[&str], version: &str, name: &str) -> Result<(String, u64), String> {
+    let signature = minisign_verify::Signature::decode(signature).map_err(|_| "the release's signature is unreadable; not installing it".to_string())?;
+    let signed = keys.iter().filter_map(|k| minisign_verify::PublicKey::from_base64(k).ok()).any(|k| k.verify(text.as_bytes(), &signature, false).is_ok());
+    if !signed {
+        return Err("the release's signature doesn't match TRustDPI's key; not installing it".into());
+    }
+    let manifest: Manifest = serde_json::from_str(text).map_err(|e| format!("the signed manifest is unreadable ({e})"))?;
+    if manifest.version.trim_start_matches('v') != version.trim_start_matches('v') {
+        return Err(format!("the signed manifest is for {}, not {version}; not installing it", manifest.version));
+    }
+    let asset = manifest.assets.iter().find(|a| a.name == name).ok_or_else(|| format!("the signed manifest doesn't list {name}"))?;
+    let sha256 = asset.sha256.to_ascii_lowercase();
+    if !is_sha256(&sha256) || asset.size == 0 {
+        return Err(format!("the signed manifest's entry for {name} is malformed"));
+    }
+    Ok((sha256, asset.size))
 }
 
 /// A portable exe: the new one is written whole next to it first, then the
@@ -471,6 +574,36 @@ mod tests {
         }
         assert!(mark.exists(), "the hidden PowerShell didn't run");
         let _ = std::fs::remove_file(&mark);
+    }
+
+    /// A manifest signed with a test key: accepted with that key; refused if
+    /// changed, signed by another key, for another version, or missing the file.
+    #[test]
+    fn signed_manifests() {
+        let keys = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let other = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let public = keys.pk.to_base64();
+        let sha = "a".repeat(64);
+        let text = format!(r#"{{"version":"0.11.0","assets":[{{"name":"Gecit-Setup-0.11.0.exe","size":123,"sha256":"{sha}"}}]}}"#);
+        let sign = |sk: &minisign::SecretKey, t: &str| minisign::sign(None, sk, std::io::Cursor::new(t.as_bytes()), None, None).unwrap().into_string();
+        let sig = sign(&keys.sk, &text);
+
+        assert_eq!(verify_manifest(&text, &sig, &[&public], "0.11.0", "Gecit-Setup-0.11.0.exe"), Ok((sha.clone(), 123)));
+        // A second (rotated-in) key listed first doesn't stop the right one.
+        let other_public = other.pk.to_base64();
+        assert!(verify_manifest(&text, &sig, &[&other_public, &public], "0.11.0", "Gecit-Setup-0.11.0.exe").is_ok());
+        // Changed after signing.
+        let tampered = text.replace("123", "124");
+        assert!(verify_manifest(&tampered, &sig, &[&public], "0.11.0", "Gecit-Setup-0.11.0.exe").is_err());
+        // Signed by someone else.
+        let foreign = sign(&other.sk, &text);
+        assert!(verify_manifest(&text, &foreign, &[&public], "0.11.0", "Gecit-Setup-0.11.0.exe").is_err());
+        // An older release's manifest offered as this version (downgrade).
+        assert!(verify_manifest(&text, &sig, &[&public], "0.12.0", "Gecit-Setup-0.12.0.exe").is_err());
+        // Not listed, or no key at all.
+        assert!(verify_manifest(&text, &sig, &[&public], "0.11.0", "gecit-0.11.0-portable.exe").is_err());
+        assert!(verify_manifest(&text, &sig, &[], "0.11.0", "Gecit-Setup-0.11.0.exe").is_err());
+        assert!(verify_manifest(&text, "garbage", &[&public], "0.11.0", "Gecit-Setup-0.11.0.exe").is_err());
     }
 
     #[test]

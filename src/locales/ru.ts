@@ -349,6 +349,8 @@ const ru: Record<string, string> = {
   "Make the report": "Составить отчёт",
   "Couldn’t copy; you can select the text and copy it": "Не удалось скопировать; выделите текст и скопируйте вручную",
   "Open-source adaptive DPI bypass": "Открытый адаптивный обход DPI",
+  "Updates are verified against the publisher’s signature.": "Обновления проверяются по подписи издателя.",
+  "Updates are checked by SHA-256; signed releases aren’t set up yet.": "Обновления проверяются по SHA-256; подписанные выпуски пока не настроены.",
 };
 
 export default ru;

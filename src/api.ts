@@ -21,6 +21,8 @@ export interface UpdateInfo {
   checked_at: number | null;
   /** This copy can replace itself (not one run from a build folder). */
   can_install: boolean;
+  /** "signed": checked against the publisher's signed manifest; "checksum": SHA-256 only. */
+  verification: 'signed' | 'checksum';
 }
 
 export interface GecitState {
@@ -166,7 +168,7 @@ const mockState: GecitState = {
   close_to_tray: true,
   auto_update: true,
   restart_discord_at_start: true,
-  update: { status: 'idle', latest: '0.10.8', page: 'https://github.com/emirhankiziloglu/gecit/releases/latest', progress: null, error: null, checked_at: now - 60_000, can_install: true },
+  update: { status: 'idle', latest: '0.10.8', page: 'https://github.com/emirhankiziloglu/gecit/releases/latest', progress: null, error: null, checked_at: now - 60_000, can_install: true, verification: 'checksum' },
   language: 'tr',
   theme: 'system',
   domains: ['discord.com', 'discordapp.com', 'discordapp.net', 'discord.gg', 'discord.media', 'discordcdn.com', 'roblox.com', 'rbxcdn.com', 'wattpad.com'],

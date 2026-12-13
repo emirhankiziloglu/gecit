@@ -349,6 +349,8 @@ const es: Record<string, string> = {
   "Make the report": "Crear el informe",
   "Couldn’t copy; you can select the text and copy it": "No se pudo copiar; puedes seleccionar el texto y copiarlo",
   "Open-source adaptive DPI bypass": "Evasión de DPI adaptativa y de código abierto",
+  "Updates are verified against the publisher’s signature.": "Las actualizaciones se verifican con la firma del editor.",
+  "Updates are checked by SHA-256; signed releases aren’t set up yet.": "Las actualizaciones se comprueban con SHA-256; las versiones firmadas aún no están configuradas.",
 };
 
 export default es;

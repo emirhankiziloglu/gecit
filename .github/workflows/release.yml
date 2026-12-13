@@ -67,7 +67,7 @@ jobs:
       - run: npm ci
       # One app for Apple Silicon and Intel Macs.
       - run: npx tauri build --target universal-apple-darwin
-      - name: Publish
+      - name: Upload the Mac app
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -76,4 +76,33 @@ jobs:
           cp "src-tauri/target/universal-apple-darwin/release/bundle/dmg/Gecit_${v}_universal.dmg" "dist-mac/Gecit-${v}-macOS.dmg"
           (cd dist-mac && shasum -a 256 "Gecit-${v}-macOS.dmg" > "Gecit-${v}-macOS.dmg.sha256")
           gh release upload "$GITHUB_REF_NAME" dist-mac/*
-          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+      - name: Sign the release manifest
+        # Every file's name, size and SHA-256, signed with the publisher's
+        # minisign key (the app checks it with the public key built in).
+        # Without the secret the release goes out unsigned, as before.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+        run: |
+          if [ -z "$MINISIGN_SECRET_KEY" ]; then
+            echo "::warning::MINISIGN_SECRET_KEY isn't set: this release has no signed manifest"
+            exit 0
+          fi
+          brew install minisign
+          mkdir -p signing && cd signing
+          gh release download "$GITHUB_REF_NAME" --pattern '*'
+          v="${GITHUB_REF_NAME#v}"
+          python3 - "$v" <<'PY'
+          import hashlib, json, os, sys
+          files = sorted(f for f in os.listdir('.') if not f.endswith('.sha256') and not f.startswith('manifest.json'))
+          assets = [{"name": f, "size": os.path.getsize(f), "sha256": hashlib.sha256(open(f, 'rb').read()).hexdigest()} for f in files]
+          json.dump({"version": sys.argv[1], "assets": assets}, open('manifest.json', 'w'), indent=1)
+          PY
+          printf '%s\n' "$MINISIGN_SECRET_KEY" > ../release.key
+          minisign -S -s ../release.key -m manifest.json -t "TRustDPI $GITHUB_REF_NAME"
+          rm -f ../release.key
+          gh release upload "$GITHUB_REF_NAME" manifest.json manifest.json.minisig
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest
