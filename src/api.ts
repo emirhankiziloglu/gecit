@@ -159,6 +159,27 @@ export interface Bench {
   limitations: string[];
 }
 
+/** One 5-second interval of the cockpit: totals only. */
+export interface CockpitSample {
+  at: number;
+  down: number;
+  up: number;
+  active: number;
+  started: number;
+  failed: number;
+}
+
+/** The live cockpit: the last 15 minutes and the session's totals. */
+export interface CockpitData {
+  interval_s: number;
+  samples: CockpitSample[];
+  active: number;
+  down_total: number;
+  up_total: number;
+  started_total: number;
+  failed_total: number;
+}
+
 /** What a settings import did. */
 export interface ImportReport {
   applied: string[];
@@ -245,6 +266,7 @@ export const api = {
   exportDoctor: (json: string) => call<string>('export_doctor', { json }),
   exportSettings: () => call<string>('export_settings'),
   bench: () => call<Bench>('bench'),
+  cockpit: () => call<CockpitData>('cockpit'),
   cancelBench: () => call<void>('cancel_bench'),
   importSettings: (json: string) => call<ImportReport>('import_settings', { json }),
   diagnostics: () => call<string>('diagnostics'),
@@ -428,6 +450,17 @@ async function mock<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
         warp: false,
         report: (await mock<string>('diagnostics')) as string,
       } as T;
+    }
+    case 'cockpit': {
+      const samples = Array.from({ length: 120 }, (_, i) => ({
+        at: now - (120 - i) * 5000,
+        down: Math.round(60_000 + 50_000 * Math.sin(i / 9) ** 2 + (i % 17 === 0 ? 900_000 : 0)),
+        up: Math.round(8_000 + 4_000 * Math.cos(i / 7) ** 2),
+        active: 14,
+        started: 3,
+        failed: i === 80 ? 1 : 0,
+      }));
+      return { interval_s: 5, samples, active: 14, down_total: 48_300_000, up_total: 3_100_000, started_total: 412, failed_total: 2 } as T;
     }
     case 'bench': {
       await new Promise((r) => window.setTimeout(r, 2500));

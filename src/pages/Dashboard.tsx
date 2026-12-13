@@ -11,6 +11,7 @@ import { useNotify } from '../App';
 import { formatAgo, strategyText, useLang, useT } from '../i18n';
 import { IconBox, PageHeader, StatusBadge } from '../kit';
 import DiagnosticsDialog from '../DiagnosticsDialog';
+import Cockpit from './Cockpit';
 
 const HOST_NAMES: Record<string, { tr: string; en: string }> = {
   'discord.com': { tr: 'Discord API ve web', en: 'Discord API and web' },
@@ -229,6 +230,8 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
             {t('{name} TRustDPI’dan önce açılmış. Bağlanamıyorsa TRustDPI ile yeniden başlat.', '{name} was opened before TRustDPI. If it can’t connect, restart it through TRustDPI.', { name: d.name })}
           </Alert>
         ))}
+
+        {state.running && <Cockpit state={state} />}
 
         {/* "A site doesn't open" */}
         <Card>

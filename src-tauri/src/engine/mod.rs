@@ -79,6 +79,11 @@ pub fn forget_learned_ways() {
 pub struct Stats {
     pub total: AtomicU64,
     pub failed: AtomicU64,
+    /// Relayed connections open now.
+    pub active: AtomicU64,
+    /// Bytes from the programs (up) and to them (down), relayed.
+    pub up: AtomicU64,
+    pub down: AtomicU64,
     /// When a connection to Discord last went through (ms since the epoch; 0: never).
     pub discord_seen: AtomicU64,
 }
@@ -111,6 +116,8 @@ impl Stats {
         use std::sync::atomic::Ordering::Relaxed;
         self.total.store(0, Relaxed);
         self.failed.store(0, Relaxed);
+        self.up.store(0, Relaxed);
+        self.down.store(0, Relaxed);
     }
 }
 

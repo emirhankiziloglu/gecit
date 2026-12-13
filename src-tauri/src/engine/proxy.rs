@@ -254,7 +254,7 @@ async fn http(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats>)
             stats.note(&host);
             log::debug!("{host}: HTTP request fetched over HTTPS");
             client.write_all(&answer).await?;
-            return pipe(client, tls).await;
+            return pipe(client, tls, &stats).await;
         }
     }
     let mut upstream = match connect(&host, port, &stats, 0, &live).await {
@@ -274,7 +274,7 @@ async fn http(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats>)
     upstream.write_all(out.as_bytes()).await?;
     upstream.write_all(&rest).await?;
     stats.note(&host);
-    pipe(client, upstream).await
+    pipe(client, upstream, &stats).await
 }
 
 /// A plain HTTP request head with its Host header's name in mixed case
@@ -447,13 +447,13 @@ async fn relay(mut client: TcpStream, mut upstream: TcpStream, mut first: Vec<u8
             // Kept out of TRustDPI by the user, yet sent here (a program using
             // the manual proxy): passed along untouched.
             upstream.write_all(&first).await?;
-            return pipe(client, upstream).await;
+            return pipe(client, upstream, &stats).await;
         }
         if !tls::whole_handshake(hello) {
             // A ClientHello going on in more records (very large): waiting
             // for the server's answer before passing the rest would stall it.
             send_hello(&mut upstream, hello, rest, chosen).await?;
-            return pipe(client, upstream).await;
+            return pipe(client, upstream, &stats).await;
         }
         let way = learned(&key).unwrap_or(chosen);
         let mut plan = attempts(way, listed);
@@ -514,7 +514,7 @@ async fn relay(mut client: TcpStream, mut upstream: TcpStream, mut first: Vec<u8
                         }
                         learn(&key, strategy, chosen);
                         client.write_all(&reply[..n]).await?;
-                        return pipe(client, up).await;
+                        return pipe(client, up, &stats).await;
                     }
                     // This server won't take a ClientHello in pieces of TLS
                     // records; other record splits won't do either.
@@ -542,7 +542,7 @@ async fn relay(mut client: TcpStream, mut upstream: TcpStream, mut first: Vec<u8
         };
         if excluded {
             upstream.write_all(&first).await?;
-            return pipe(client, upstream).await;
+            return pipe(client, upstream, &stats).await;
         }
         let head_text = String::from_utf8_lossy(&first[..end]).into_owned();
         let method = head_text.split(' ').next().unwrap_or_default();
@@ -552,7 +552,7 @@ async fn relay(mut client: TcpStream, mut upstream: TcpStream, mut first: Vec<u8
                 drop(upstream);
                 tls.write_all(&first[end..]).await?;
                 client.write_all(&answer).await?;
-                return pipe(client, tls).await;
+                return pipe(client, tls, &stats).await;
             }
         }
         let head = disguise_http(&String::from_utf8_lossy(&first[..end]), false);
@@ -561,12 +561,61 @@ async fn relay(mut client: TcpStream, mut upstream: TcpStream, mut first: Vec<u8
     } else if !first.is_empty() {
         upstream.write_all(&first).await?;
     }
-    pipe(client, upstream).await
+    pipe(client, upstream, &stats).await
 }
 
-/// Both directions untouched until either side closes.
-async fn pipe<U: AsyncRead + AsyncWrite + Unpin>(mut client: TcpStream, mut upstream: U) -> io::Result<()> {
+/// Both directions untouched until either side closes; counted (open
+/// connections, bytes each way) for the cockpit, nothing else.
+async fn pipe<U: AsyncRead + AsyncWrite + Unpin>(client: TcpStream, mut upstream: U, stats: &Arc<Stats>) -> io::Result<()> {
+    stats.active.fetch_add(1, Ordering::Relaxed);
+    let _open = Open(stats.clone());
+    let mut client = Counted { inner: client, stats: stats.clone() };
     tokio::io::copy_bidirectional(&mut client, &mut upstream).await.map(|_| ())
+}
+
+/// One open relayed connection, while it lives.
+struct Open(Arc<Stats>);
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.0.active.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// The program's side of a connection: what's read from it went up, what's
+/// written to it came down.
+struct Counted {
+    inner: TcpStream,
+    stats: Arc<Stats>,
+}
+
+impl AsyncRead for Counted {
+    fn poll_read(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &mut tokio::io::ReadBuf<'_>) -> std::task::Poll<io::Result<()>> {
+        let this = self.get_mut();
+        let before = buf.filled().len();
+        let r = std::pin::Pin::new(&mut this.inner).poll_read(cx, buf);
+        if let std::task::Poll::Ready(Ok(())) = &r {
+            this.stats.up.fetch_add((buf.filled().len() - before) as u64, Ordering::Relaxed);
+        }
+        r
+    }
+}
+
+impl AsyncWrite for Counted {
+    fn poll_write(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &[u8]) -> std::task::Poll<io::Result<usize>> {
+        let this = self.get_mut();
+        let r = std::pin::Pin::new(&mut this.inner).poll_write(cx, buf);
+        if let std::task::Poll::Ready(Ok(n)) = &r {
+            this.stats.down.fetch_add(*n as u64, Ordering::Relaxed);
+        }
+        r
+    }
+    fn poll_flush(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<io::Result<()>> {
+        std::pin::Pin::new(&mut self.get_mut().inner).poll_flush(cx)
+    }
+    fn poll_shutdown(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<io::Result<()>> {
+        std::pin::Pin::new(&mut self.get_mut().inner).poll_shutdown(cx)
+    }
 }
 
 // ---- Trying again ----

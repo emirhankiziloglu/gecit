@@ -4,6 +4,7 @@
 //! administrator rights. See README.md.
 
 mod bench;
+mod cockpit;
 mod config;
 mod diag;
 mod doctor;

@@ -345,6 +345,7 @@ impl Core {
             return Ok(());
         }
         let port = self.cfg.lock().unwrap().port;
+        crate::cockpit::start(self.stats.clone());
         match Engine::start(port, self.live.clone(), self.stats.clone()) {
             Ok(e) => {
                 *engine = Some(e);

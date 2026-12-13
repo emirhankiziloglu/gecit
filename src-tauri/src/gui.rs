@@ -139,6 +139,11 @@ fn cancel_bench() {
 }
 
 #[tauri::command]
+fn cockpit(core: CoreState<'_>) -> crate::cockpit::Cockpit {
+    crate::cockpit::view(&core.stats)
+}
+
+#[tauri::command]
 fn app_coverage(core: CoreState<'_>) -> Vec<crate::engine::policy::AppCoverage> {
     core.app_coverage()
 }
@@ -364,6 +369,7 @@ pub fn run(minimized: bool) {
             export_doctor,
             export_settings,
             bench,
+            cockpit,
             cancel_bench,
             import_settings,
             diagnostics,
