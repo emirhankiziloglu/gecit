@@ -45,12 +45,7 @@ function Sidebar({ page, go, state }: { page: Page; go: (p: Page) => void; state
     <Box component="nav" sx={{ width: 232, flexShrink: 0, display: 'flex', flexDirection: 'column', p: 2, pr: 1.5, pt: state.platform === 'macos' ? 5.5 : 2 }}>
       <Stack data-tauri-drag-region direction="row" sx={{ alignItems: 'center', gap: 1.25, px: 1, py: 1, mb: 2, '& *': { pointerEvents: 'none' } }}>
         <Logo size={34} />
-        <Box>
-          <Wordmark />
-          <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', lineHeight: 1.3, mt: 0.25 }}>
-            {t('Açık kaynak, uyarlanabilir DPI aşımı', 'Open-source adaptive DPI bypass')}
-          </Typography>
-        </Box>
+        <Wordmark />
       </Stack>
       <List disablePadding sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
         {NAV.map((n) => {
