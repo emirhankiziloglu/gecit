@@ -71,6 +71,10 @@ async fn once(client: &reqwest::Client, url: &str) -> Result<(u32, u32, u64), St
     let mut bytes = 0u64;
     while let Some(chunk) = r.chunk().await.map_err(|_| "the download broke off".to_string())? {
         bytes += chunk.len() as u64;
+        // Never more than asked for (and a little HTTP slack).
+        if bytes > BYTES + 16 * 1024 {
+            return Err("the server sent more than asked for; stopped".into());
+        }
         if CANCEL.load(Ordering::Relaxed) {
             return Err("cancelled".into());
         }

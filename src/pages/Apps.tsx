@@ -64,11 +64,19 @@ export function CoverageTable({ apps, warp }: { apps: AppCoverage[]; warp: boole
               </TableCell>
               <TableCell sx={{ color: 'text.secondary' }}>{follows(a)}</TableCell>
               <TableCell>
-                <Tooltip title={`${a.route.host}: ${routeReason(a.route, t)}`}>
-                  <span>
-                    <StatusBadge status={a.route.via === 'trustdpi' ? 'info' : 'neutral'}>{routeVia(a.route, t)}</StatusBadge>
-                  </span>
-                </Tooltip>
+                {a.active || a.route.via !== 'trustdpi' ? (
+                  <Tooltip title={t('Örnek site {host}: {why}', 'Example site {host}: {why}', { host: a.route.host, why: routeReason(a.route, t) })}>
+                    <span>
+                      <StatusBadge status={a.route.via === 'trustdpi' ? 'info' : 'neutral'}>{routeVia(a.route, t)}</StatusBadge>
+                    </span>
+                  </Tooltip>
+                ) : (
+                  <Tooltip title={t('TRustDPI çalışmıyor ya da sistem proxy ayarı kapalı', 'TRustDPI isn’t running, or the system proxy setting is off')}>
+                    <span>
+                      <StatusBadge status="pending">{t('Doğrudan (TRustDPI devrede değil)', 'Direct (TRustDPI not in effect)')}</StatusBadge>
+                    </span>
+                  </Tooltip>
+                )}
               </TableCell>
               <TableCell sx={{ color: 'text.secondary' }}>{!a.udp
                 ? '—'

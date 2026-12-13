@@ -4,7 +4,11 @@
 //! computer), with the last method that got past its filter.
 //!
 //! Back on a known network, with automatic choice on, that method is used at
-//! once; the test still runs and has the last word. Kept in networks.json
+//! once; the test still runs and has the last word.
+//!
+//! Known limit: two networks with the same IPv4 /24 (two homes both on
+//! 192.168.1.x) look like one. The cost is a few seconds with the other
+//! network's method until the test answers; nothing else is shared. Kept in networks.json
 //! next to config.json, at most [`MAX`] networks (the least recently seen go).
 
 use crate::engine::desync::Strategy;

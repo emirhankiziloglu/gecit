@@ -435,11 +435,14 @@ impl Core {
         let facts = crate::doctor::Facts::gather();
         let report = self.report_text(&facts);
         let cfg = self.cfg.lock().unwrap().clone();
-        let (strategy, apps) = {
+        let running = running_exes();
+        // Whichever TRustDPI answers (this one or the window's, for the CLI).
+        let active = crate::gecit_answers(cfg.port) && system::proxy_is_ours();
+        let (strategy, apps, discord) = {
             let l = self.live.read().unwrap();
-            (l.strategy, policy::coverage(&l, &running_exes()))
+            (l.strategy, policy::coverage(&l, &running, active), policy::route(&l, "discord.com", false, doh::hosts_blocked("discord.com")))
         };
-        crate::doctor::build(&cfg, strategy, facts, apps, report)
+        crate::doctor::build(&cfg, strategy, facts, apps, discord, report)
     }
 
     fn report_text(&self, facts: &crate::doctor::Facts) -> String {
@@ -929,14 +932,27 @@ impl Core {
             return Err("made by a newer TRustDPI: update first".into());
         }
         let settings = doc.get("settings").and_then(|s| s.as_object()).ok_or("no settings in it")?;
-        let now: serde_json::Value = serde_json::from_str(&self.export_settings()).unwrap_or_default();
         let mut report = ImportReport::default();
         // The method before automatic choice (picking one turns it off), the
         // port last (it restarts the proxy).
         for key in SETTINGS_ORDER {
             let Some(value) = settings.get(key) else { continue };
+            // Against the settings as they are now, after the keys before
+            // (picking a method turns automatic choice off, say).
+            let now: serde_json::Value = serde_json::from_str(&self.export_settings()).unwrap_or_default();
             if value.is_null() || now["settings"].get(key) == Some(value) {
                 continue;
+            }
+            // A site list from a file: one entry that isn't a site address
+            // refuses the whole list (a broken file mustn't quietly drop rules).
+            if matches!(key, "domains" | "excluded") {
+                let bad = value.as_array().map_or(Some("not a list".to_string()), |a| {
+                    a.iter().find(|v| v.as_str().and_then(normalize_domain).is_none()).map(|v| format!("not a site address: {}", v.as_str().unwrap_or("?").chars().take(60).collect::<String>()))
+                });
+                if let Some(why) = bad {
+                    report.refused.push((key.to_string(), why));
+                    continue;
+                }
             }
             match self.set(key, value.clone()) {
                 Ok(()) => report.applied.push(key.to_string()),
@@ -963,8 +979,9 @@ impl Core {
     /// the system proxy setting, UDP, and where their web traffic goes.
     pub fn app_coverage(&self) -> Vec<policy::AppCoverage> {
         let running = running_exes();
+        let active = self.running() && self.proxy_on.load(Ordering::Relaxed);
         let l = self.live.read().unwrap();
-        policy::coverage(&l, &running)
+        policy::coverage(&l, &running, active)
     }
 }
 

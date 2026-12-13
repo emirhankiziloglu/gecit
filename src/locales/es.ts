@@ -493,6 +493,9 @@ const es: Record<string, string> = {
   "{n} samples per route · {mb} MB used · {server}": "{n} muestras por ruta · {mb} MB usados · {server}",
   "stopped": "detenida",
   "Setup: connection, TLS and time to the first byte. The test server isn’t blocked: this shows TRustDPI’s own cost, not how much faster a blocked site gets. The routes look the name up differently (TRustDPI over DoH).": "Establecimiento: conexión, TLS y tiempo hasta el primer byte. El servidor de prueba no está bloqueado: muestra el coste propio de TRustDPI, no cuánto más rápido va un sitio bloqueado. Las rutas resuelven el nombre de forma distinta (TRustDPI por DoH).",
+  "Example site {host}: {why}": "Sitio de ejemplo {host}: {why}",
+  "TRustDPI isn’t running, or the system proxy setting is off": "TRustDPI no está en marcha o el ajuste de proxy del sistema está desactivado",
+  "Direct (TRustDPI not in effect)": "Directo (TRustDPI no está activo)",
 };
 
 export default es;

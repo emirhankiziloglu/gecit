@@ -120,6 +120,8 @@ export interface AppCoverage {
   /** Uses UDP (voice, game traffic): never through TRustDPI. */
   udp: boolean;
   game: boolean;
+  /** TRustDPI running and the system proxy pointing at it. */
+  active: boolean;
   route: Route;
 }
 
@@ -449,10 +451,10 @@ async function mock<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
       return 'C:\\Users\\you\\Downloads\\trustdpi-doctor-1765640000.json' as T;
     case 'app_coverage':
       return [
-        { id: 'chrome', name: 'Chrome', running: true, follows: 'yes', udp: false, game: false, route: mockRoute('www.google.com') },
-        { id: 'discord', name: 'Discord', running: true, follows: 'at_start', udp: true, game: false, route: mockRoute('discord.com') },
-        { id: 'steam', name: 'Steam', running: false, follows: 'partly', udp: true, game: true, route: mockRoute('store.steampowered.com') },
-        { id: 'roblox', name: 'Roblox', running: false, follows: 'partly', udp: true, game: true, route: mockRoute('www.roblox.com') },
+        { id: 'chrome', name: 'Chrome', running: true, follows: 'yes', udp: false, game: false, active: true, route: mockRoute('www.google.com') },
+        { id: 'discord', name: 'Discord', running: true, follows: 'at_start', udp: true, game: false, active: true, route: mockRoute('discord.com') },
+        { id: 'steam', name: 'Steam', running: false, follows: 'partly', udp: true, game: true, active: true, route: mockRoute('store.steampowered.com') },
+        { id: 'roblox', name: 'Roblox', running: false, follows: 'partly', udp: true, game: true, active: true, route: mockRoute('www.roblox.com') },
       ] as T;
     case 'diagnostics':
       await new Promise((r) => window.setTimeout(r, 1200));

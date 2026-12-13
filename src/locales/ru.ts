@@ -493,6 +493,9 @@ const ru: Record<string, string> = {
   "{n} samples per route · {mb} MB used · {server}": "{n} замеров на путь · использовано {mb} МБ · {server}",
   "stopped": "остановлено",
   "Setup: connection, TLS and time to the first byte. The test server isn’t blocked: this shows TRustDPI’s own cost, not how much faster a blocked site gets. The routes look the name up differently (TRustDPI over DoH).": "Установка: соединение, TLS и время до первого байта. Тестовый сервер не заблокирован: это показывает собственные издержки TRustDPI, а не насколько быстрее станет заблокированный сайт. Пути по-разному определяют имя (TRustDPI через DoH).",
+  "Example site {host}: {why}": "Пример сайта {host}: {why}",
+  "TRustDPI isn’t running, or the system proxy setting is off": "TRustDPI не запущен или системная настройка прокси выключена",
+  "Direct (TRustDPI not in effect)": "Напрямую (TRustDPI не действует)",
 };
 
 export default ru;

@@ -10,7 +10,7 @@
 
 use crate::config::Config;
 use crate::engine::desync::Strategy;
-use crate::engine::policy::AppCoverage;
+use crate::engine::policy::{self, AppCoverage};
 use crate::engine::probe::Report;
 use crate::engine::{doh, probe, resolvers};
 use crate::system;
@@ -95,7 +95,9 @@ fn step(id: &'static str, status: Status, ms: Option<u32>, detail: impl Into<Str
 }
 
 /// The steps and conflicts for `cfg`, with what `facts` found.
-pub fn build(cfg: &Config, strategy: Strategy, facts: Facts, apps: Vec<AppCoverage>, report: String) -> Doctor {
+/// `discord`: where discord.com goes by the rules (the end-to-end step
+/// tests the proxy itself; the rules may send Discord elsewhere).
+pub fn build(cfg: &Config, strategy: Strategy, facts: Facts, apps: Vec<AppCoverage>, discord: policy::Route, report: String) -> Doctor {
     let mut steps = Vec::new();
 
     // 1. TRustDPI's port answers as TRustDPI (this process or the window's).
@@ -164,6 +166,10 @@ pub fn build(cfg: &Config, strategy: Strategy, facts: Facts, apps: Vec<AppCovera
     } else {
         let t = Instant::now();
         match doh::through_proxy(cfg.port, "https://discord.com/api/v9/gateway", std::time::Duration::from_secs(8)) {
+            // The proxy works, but the PAC file sends Discord elsewhere.
+            Ok(code) if discord.via != policy::Via::Trustdpi => {
+                step("self_test", Status::Warn, Some(ms(t)), format!("discord.com answered through TRustDPI's proxy (HTTP {code}), but by your settings it doesn't go through TRustDPI ({:?})", discord.rule))
+            }
             Ok(code) => step("self_test", Status::Ok, Some(ms(t)), format!("discord.com answered through TRustDPI (HTTP {code})")),
             Err(e) => step("self_test", Status::Fail, Some(ms(t)), format!("discord.com through TRustDPI: {e}")),
         }

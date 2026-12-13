@@ -188,13 +188,17 @@ pub struct AppCoverage {
     pub follows: Follows,
     pub udp: bool,
     pub game: bool,
-    /// Where its web traffic goes (for its site), and why.
+    /// TRustDPI is running and the system proxy setting points at it: the
+    /// route below is in effect (otherwise everything goes directly).
+    pub active: bool,
+    /// Where its web traffic would go by the rules, for an example site of
+    /// its (`route.host`), and why.
     pub route: Route,
 }
 
 /// Every known program, with where its web traffic goes as things are set.
 /// `running`: the names of running programs.
-pub fn coverage(live: &Live, running: &[String]) -> Vec<AppCoverage> {
+pub fn coverage(live: &Live, running: &[String], active: bool) -> Vec<AppCoverage> {
     APPS.iter()
         .map(|a| AppCoverage {
             id: a.id,
@@ -203,6 +207,7 @@ pub fn coverage(live: &Live, running: &[String]) -> Vec<AppCoverage> {
             follows: a.follows,
             udp: a.udp,
             game: a.game,
+            active,
             route: route(live, a.site, false, false),
         })
         .collect()
@@ -269,7 +274,7 @@ mod tests {
 
     #[test]
     fn app_coverage() {
-        let c = coverage(&live(true, true), &["steam.exe".to_string()]);
+        let c = coverage(&live(true, true), &["steam.exe".to_string()], true);
         let steam = c.iter().find(|a| a.id == "steam").unwrap();
         assert!(steam.running && steam.udp);
         assert_eq!(steam.route.rule, Rule::GamingSafe);
