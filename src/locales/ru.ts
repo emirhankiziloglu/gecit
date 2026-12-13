@@ -348,6 +348,7 @@ const ru: Record<string, string> = {
   "If something doesn’t work, make this and paste it when asking for help. The sites you visit and your IP address aren’t in it.": "Если что-то не работает, составьте отчёт и вставьте его, когда просите помощи. Посещаемых сайтов и вашего IP в нём нет.",
   "Make the report": "Составить отчёт",
   "Couldn’t copy; you can select the text and copy it": "Не удалось скопировать; выделите текст и скопируйте вручную",
+  "Open-source adaptive DPI bypass": "Открытый адаптивный обход DPI",
 };
 
 export default ru;

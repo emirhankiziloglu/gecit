@@ -348,6 +348,7 @@ const es: Record<string, string> = {
   "If something doesn’t work, make this and paste it when asking for help. The sites you visit and your IP address aren’t in it.": "Si algo no funciona, créalo y pégalo al pedir ayuda. No incluye los sitios que visitas ni tu IP.",
   "Make the report": "Crear el informe",
   "Couldn’t copy; you can select the text and copy it": "No se pudo copiar; puedes seleccionar el texto y copiarlo",
+  "Open-source adaptive DPI bypass": "Evasión de DPI adaptativa y de código abierto",
 };
 
 export default es;
