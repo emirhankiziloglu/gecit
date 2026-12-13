@@ -33,7 +33,7 @@ import WarpCard from '../WarpCard';
  * (TRustDPI decides by site, never by program) and without UDP. */
 /** The programs table: running, follows the system setting, where web
  * traffic goes (and why, on hover), UDP. */
-export function CoverageTable({ apps }: { apps: AppCoverage[] }) {
+export function CoverageTable({ apps, warp }: { apps: AppCoverage[]; warp: boolean | null }) {
   const t = useT();
   const follows = (a: AppCoverage) =>
     a.follows === 'yes'
@@ -70,7 +70,13 @@ export function CoverageTable({ apps }: { apps: AppCoverage[] }) {
                   </span>
                 </Tooltip>
               </TableCell>
-              <TableCell sx={{ color: 'text.secondary' }}>{a.udp ? t('TRustDPI’dan geçmez', 'Not through TRustDPI') : '—'}</TableCell>
+              <TableCell sx={{ color: 'text.secondary' }}>{!a.udp
+                ? '—'
+                : warp === null
+                  ? t('Bilinmiyor', 'Unknown')
+                  : warp
+                    ? t('Harici sağlayıcı (WARP)', 'External provider (WARP)')
+                    : t('Doğrudan (TRustDPI kapsamaz)', 'Direct (TRustDPI doesn’t cover it)')}</TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -82,6 +88,14 @@ export function CoverageTable({ apps }: { apps: AppCoverage[] }) {
 function Coverage({ state }: { state: GecitState }) {
   const t = useT();
   const [apps, setApps] = useState<AppCoverage[] | null>(null);
+  // UDP goes through WARP when it's connected (an external provider).
+  const [warp, setWarp] = useState<boolean | null>(null);
+  useEffect(() => {
+    api
+      .warp()
+      .then((w) => setWarp(w.installed && w.connected))
+      .catch(() => setWarp(null));
+  }, []);
   const key = [state.route_all, state.gaming_safe, state.excluded.join(), state.domains.join()].join('|');
   useEffect(() => {
     let live = true;
@@ -105,7 +119,7 @@ function Coverage({ state }: { state: GecitState }) {
       {apps === null ? (
         <CircularProgress size={22} />
       ) : (
-        <CoverageTable apps={apps} />
+        <CoverageTable apps={apps} warp={warp} />
       )}
     </Section>
   );

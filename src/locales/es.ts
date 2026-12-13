@@ -475,6 +475,12 @@ const es: Record<string, string> = {
   "Back": "Atrás",
   "Next": "Siguiente",
   "Done": "Listo",
+  "Unknown": "Desconocido",
+  "External provider (WARP)": "Proveedor externo (WARP)",
+  "Direct (TRustDPI doesn’t cover it)": "Directo (TRustDPI no lo cubre)",
+  "For those there’s an optional external provider: Cloudflare WARP (installed separately, not part of TRustDPI). No account is needed; TRustDPI works fully without it.": "Para eso hay un proveedor externo opcional: Cloudflare WARP (se instala aparte, no es parte de TRustDPI). No hace falta cuenta; TRustDPI funciona por completo sin él.",
+  "Standard (driverless): every site": "Estándar (sin controladores): todos los sitios",
+  "Custom: only the sites I choose": "Personalizado: solo los sitios que elija",
 };
 
 export default es;

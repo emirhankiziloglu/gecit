@@ -62,6 +62,12 @@ export default function Onboarding({ state, refresh }: { state: GecitState; refr
               <li>{t('Sesli sohbet ve oyun trafiği (UDP) TRustDPI’dan geçmez.', 'Voice and game traffic (UDP) doesn’t go through it.')}</li>
               <li>{t('Program bazında değil, site adına göre çalışır; sistem proxy ayarına uymayan programlar onu kullanmaz.', 'It works by site name, not by program; programs that ignore the system proxy setting don’t use it.')}</li>
             </Box>
+            <Typography variant="body2" sx={{ color: 'text.secondary', mt: 1.5 }}>
+              {t(
+                'Bunlar için isteğe bağlı harici bir sağlayıcı var: Cloudflare WARP (ayrıca kurulur, TRustDPI’ın parçası değildir). Hesap gerekmez; TRustDPI onsuz da tam çalışır.',
+                'For those there’s an optional external provider: Cloudflare WARP (installed separately, not part of TRustDPI). No account is needed; TRustDPI works fully without it.',
+              )}
+            </Typography>
           </>
         )}
 
@@ -72,8 +78,8 @@ export default function Onboarding({ state, refresh }: { state: GecitState; refr
             </Typography>
             <Box role="radiogroup" sx={{ mt: 1.5, border: '1px solid', borderColor: 'line.main', borderRadius: '12px', overflow: 'hidden' }}>
               {[
-                { all: true, title: t('Tüm siteler', 'Every site'), desc: t('Liste tutmazsın: engelli siteler açılır, diğerleri eskisi gibi çalışır.', 'No list to keep: blocked sites open, the rest work as before.') },
-                { all: false, title: t('Yalnızca seçtiğim siteler', 'Only the sites I choose'), desc: t('Discord, Roblox ve Wattpad hazır; listeyi Siteler sayfasında değiştirirsin.', 'Discord, Roblox and Wattpad to start with; change the list on the Sites page.') },
+                { all: true, title: t('Standart (sürücüsüz): tüm siteler', 'Standard (driverless): every site'), desc: t('Liste tutmazsın: engelli siteler açılır, diğerleri eskisi gibi çalışır.', 'No list to keep: blocked sites open, the rest work as before.') },
+                { all: false, title: t('Özel: yalnızca seçtiğim siteler', 'Custom: only the sites I choose'), desc: t('Discord, Roblox ve Wattpad hazır; listeyi Siteler sayfasında değiştirirsin.', 'Discord, Roblox and Wattpad to start with; change the list on the Sites page.') },
               ].map((o, i) => (
                 <Stack
                   key={String(o.all)}

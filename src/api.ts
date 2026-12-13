@@ -157,6 +157,8 @@ export interface Doctor {
   steps: DoctorStep[];
   conflicts: DoctorStep[];
   apps: AppCoverage[];
+  /** WARP connected: UDP goes through it. */
+  warp: boolean;
   report: string;
 }
 
@@ -396,6 +398,7 @@ async function mock<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
           { id: 'captive_portal', status: 'ok', ms: 48, detail: '' },
         ],
         apps,
+        warp: false,
         report: (await mock<string>('diagnostics')) as string,
       } as T;
     }

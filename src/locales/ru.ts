@@ -475,6 +475,12 @@ const ru: Record<string, string> = {
   "Back": "Назад",
   "Next": "Далее",
   "Done": "Готово",
+  "Unknown": "Неизвестно",
+  "External provider (WARP)": "Внешний провайдер (WARP)",
+  "Direct (TRustDPI doesn’t cover it)": "Напрямую (TRustDPI не охватывает)",
+  "For those there’s an optional external provider: Cloudflare WARP (installed separately, not part of TRustDPI). No account is needed; TRustDPI works fully without it.": "Для этого есть необязательный внешний провайдер: Cloudflare WARP (устанавливается отдельно, не входит в TRustDPI). Аккаунт не нужен; TRustDPI полностью работает и без него.",
+  "Standard (driverless): every site": "Стандартный (без драйверов): все сайты",
+  "Custom: only the sites I choose": "Особый: только выбранные сайты",
 };
 
 export default ru;

@@ -44,6 +44,9 @@ pub struct Doctor {
     pub steps: Vec<Step>,
     pub conflicts: Vec<Step>,
     pub apps: Vec<AppCoverage>,
+    /// Cloudflare WARP is connected: UDP goes through it (an external
+    /// provider), not directly.
+    pub warp: bool,
     /// The plain-text report (Settings → Troubleshooting → Copy).
     pub report: String,
 }
@@ -166,6 +169,8 @@ pub fn build(cfg: &Config, strategy: Strategy, facts: Facts, apps: Vec<AppCovera
         }
     });
 
+    let warp_on = warp.installed && (warp.connected || facts.warp_seen == Some(true));
+
     // Conflicts.
     let mut conflicts = Vec::new();
     conflicts.push(if ours && !answering {
@@ -198,6 +203,7 @@ pub fn build(cfg: &Config, strategy: Strategy, facts: Facts, apps: Vec<AppCovera
         steps,
         conflicts,
         apps,
+        warp: warp_on,
         report,
     }
 }

@@ -173,7 +173,7 @@ export default function DiagnosticsDialog({ open, onClose }: { open: boolean; on
               <StepRow key={s.id} step={s} last={i === doctor.conflicts.length - 1} action={conflictAction(s)} />
             ))}
             {sectionTitle(t('Programlar', 'Programs'))}
-            <CoverageTable apps={doctor.apps} />
+            <CoverageTable apps={doctor.apps} warp={doctor.warp} />
             <Button size="small" onClick={() => setShowReport((v) => !v)} sx={{ mt: 2 }}>
               {showReport ? t('Rapor metnini gizle', 'Hide the report text') : t('Rapor metnini göster', 'Show the report text')}
             </Button>
