@@ -110,6 +110,28 @@ async fn diagnostics(core: CoreState<'_>) -> Result<String, String> {
 }
 
 #[tauri::command]
+fn measure_dns(core: CoreState) {
+    core.measure_dns();
+}
+
+#[tauri::command]
+fn cancel_dns_measure(core: CoreState) {
+    core.cancel_dns_measure();
+}
+
+/// Before a resolver is added: valid, and answers (a second or so).
+#[tauri::command]
+async fn check_resolver(url: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let url = crate::engine::resolvers::validate_url(&url)?;
+        crate::engine::doh::try_resolver(&url)?;
+        Ok(url)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 fn restore_proxy(core: CoreState) -> Result<(), String> {
     core.stop()?;
     let previous = core.cfg.lock().unwrap().previous_proxy.clone();
@@ -289,7 +311,10 @@ pub fn run(minimized: bool) {
             check_update,
             install_update,
             test_site,
-            diagnostics
+            diagnostics,
+            measure_dns,
+            cancel_dns_measure,
+            check_resolver
         ])
         .setup(move |app| {
             let show = MenuItem::with_id(app, "show", t("TRustDPI'ı aç", "Open TRustDPI"), true, None::<&str>)?;

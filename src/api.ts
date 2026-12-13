@@ -10,6 +10,29 @@ export interface ProbeResult {
   ms: number | null;
 }
 
+export interface ResolverInfo {
+  name: string;
+  url: string;
+  preset: boolean;
+  active: boolean;
+  median_ms: number | null;
+  p95_ms: number | null;
+  samples: number;
+  errors: number;
+  timeouts: number;
+  /** ms since the epoch; 0: not asked on this network. */
+  last: number;
+}
+
+export interface DnsInfo {
+  resolvers: ResolverInfo[];
+  first: string | null;
+  reason: string;
+  system_fallback: boolean;
+  system_fallbacks: number;
+  measuring: boolean;
+}
+
 export interface UpdateInfo {
   status: 'idle' | 'checking' | 'downloading' | 'installing' | 'error';
   /** A newer version, when there is one. */
@@ -57,6 +80,7 @@ export interface GecitState {
   network_changed_at: number | null;
   /** This session: connections, failed ones, when Discord's traffic last went through (ms). */
   stats: { total: number; failed: number; discord_seen: number | null };
+  dns: DnsInfo;
   probe: {
     running: boolean;
     at: number | null;
@@ -126,6 +150,9 @@ export const api = {
   installUpdate: () => call<void>('install_update'),
   testSite: (site: string) => call<SiteTest>('test_site', { site }),
   diagnostics: () => call<string>('diagnostics'),
+  measureDns: () => call<void>('measure_dns'),
+  cancelDnsMeasure: () => call<void>('cancel_dns_measure'),
+  checkResolver: (url: string) => call<string>('check_resolver', { url }),
 };
 
 /** The backend's state, read every `ms`; `refresh` reads it now. */
@@ -178,6 +205,20 @@ const mockState: GecitState = {
   default_domains: ['discord.com', 'discordapp.com', 'discordapp.net', 'discord.gg', 'discord.media', 'discordcdn.com', 'discord.dev', 'discord.new', 'discord.gift', 'discordstatus.com', 'dis.gd', 'roblox.com', 'rbxcdn.com', 'rbx.com', 'wattpad.com'],
   pac_url: 'http://127.0.0.1:10801/gecit.pac?v=f5c1be20',
   stats: { total: 128, failed: 0, discord_seen: now - 4_000 },
+  dns: {
+    resolvers: [
+      { name: 'Cloudflare', url: 'https://1.1.1.1/dns-query', preset: true, active: true, median_ms: 31, p95_ms: 58, samples: 24, errors: 0, timeouts: 0, last: now - 3_000 },
+      { name: 'Cloudflare (2)', url: 'https://1.0.0.1/dns-query', preset: true, active: true, median_ms: 34, p95_ms: 61, samples: 6, errors: 0, timeouts: 0, last: now - 60_000 },
+      { name: 'Google', url: 'https://8.8.8.8/resolve', preset: true, active: true, median_ms: 88, p95_ms: 140, samples: 6, errors: 1, timeouts: 1, last: now - 60_000 },
+      { name: 'AdGuard', url: 'https://94.140.14.14/resolve', preset: true, active: false, median_ms: null, p95_ms: null, samples: 0, errors: 0, timeouts: 0, last: 0 },
+      { name: 'NextDNS', url: 'https://dns.nextdns.io/dns-query', preset: true, active: false, median_ms: null, p95_ms: null, samples: 0, errors: 0, timeouts: 0, last: 0 },
+    ],
+    first: 'Cloudflare',
+    reason: 'fastest without errors (median 31 ms)',
+    system_fallback: true,
+    system_fallbacks: 0,
+    measuring: false,
+  },
   probe: {
     running: false,
     at: now - 120_000,

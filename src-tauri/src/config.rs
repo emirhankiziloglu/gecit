@@ -59,6 +59,10 @@ pub struct Config {
     /// At sign-in, a Discord that started before TRustDPI (so without it) is
     /// restarted through TRustDPI.
     pub restart_discord_at_start: bool,
+    /// The DoH resolvers to use (HTTPS addresses); empty: the defaults.
+    pub dns_resolvers: Vec<String>,
+    /// With DoH out, fall back to the system's (unencrypted) DNS.
+    pub dns_system_fallback: bool,
     /// Windows' proxy setting before TRustDPI changed it (put back on exit).
     pub previous_proxy: Option<ProxySetting>,
 }
@@ -80,6 +84,8 @@ impl Default for Config {
             close_to_tray: true,
             auto_update: true,
             restart_discord_at_start: true,
+            dns_resolvers: Vec::new(),
+            dns_system_fallback: true,
             previous_proxy: None,
         }
     }

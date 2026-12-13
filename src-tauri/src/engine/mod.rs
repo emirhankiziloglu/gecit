@@ -7,6 +7,7 @@ pub mod desync;
 pub mod doh;
 pub mod probe;
 pub mod proxy;
+pub mod resolvers;
 pub mod tls;
 pub mod upgrade;
 

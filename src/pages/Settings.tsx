@@ -7,6 +7,7 @@ import { formatAgo, LANGUAGES, useLang, useT } from '../i18n';
 import { useUpdateText } from '../UpdateBanner';
 import { PageHeader, Section, SettingRow, SwitchRow } from '../kit';
 import MethodSection from './Method';
+import DnsSection from './DnsSection';
 import DiagnosticsDialog from '../DiagnosticsDialog';
 
 const REPO = 'https://github.com/emirhankiziloglu/gecit';
@@ -41,6 +42,8 @@ export default function Settings({ state, refresh }: PageProps) {
       <Stack sx={{ gap: 3 }}>
         <MethodSection state={state} refresh={refresh} />
 
+        <DnsSection state={state} refresh={refresh} />
+
         <Section title={t('Bağlantı', 'Connection')}>
           <SwitchRow
             title={t('Sistem proxy ayarını kullan', 'Use the system proxy setting')}
@@ -50,15 +53,6 @@ export default function Settings({ state, refresh }: PageProps) {
             )}
             checked={state.system_proxy}
             onChange={(v) => set('system_proxy', v)}
-          />
-          <SwitchRow
-            title={t('Şifreli DNS (DNS over HTTPS)', 'Encrypted DNS (DNS over HTTPS)')}
-            description={t(
-              'Site adları servis sağlayıcıya değil, Cloudflare ve Google’a şifreli sorulur; DNS engeli de aşılır.',
-              'Site names are looked up through Cloudflare and Google, encrypted, instead of your ISP; this gets past DNS blocks too.',
-            )}
-            checked={state.doh}
-            onChange={(v) => set('doh', v)}
           />
           <SwitchRow
             title={t('HTTP indirmelerini HTTPS’e yükselt', 'Fetch HTTP downloads over HTTPS')}

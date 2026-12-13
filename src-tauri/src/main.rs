@@ -26,6 +26,7 @@ USAGE:
   gecit --restore-proxy       put Windows' proxy setting back (after a crash)
   gecit --warp on|off|status  connect or disconnect Cloudflare WARP (the installed client)
   gecit --update              download and install the latest version, if it's newer
+  gecit --dns [URL]           measure the DoH resolvers (or one HTTPS resolver address) on this network
   gecit --report              a diagnostic report to paste when asking for help (no sites, no IP)
 
 STRATEGIES: tlsrec-sni (default), tlsrec-sni-one-segment, tlsrec-multi, tcp-sni, none
@@ -49,7 +50,7 @@ fn main() {
         return;
     }
 
-    if has("--help") || has("-h") || has("--check") || has("--serve") || has("--restore-proxy") || has("--warp") || has("--update") || has("--report") {
+    if has("--help") || has("-h") || has("--check") || has("--serve") || has("--restore-proxy") || has("--warp") || has("--update") || has("--report") || has("--dns") {
         attach_console();
         init_log(true);
         if has("--help") || has("-h") {
@@ -80,6 +81,8 @@ fn main() {
             } else {
                 println!("Cloudflare WARP isn't installed: https://one.one.one.one/");
             }
+        } else if has("--dns") {
+            dns_lab(value("--dns").filter(|v| !v.starts_with("--")));
         } else if has("--report") {
             // The same report as Settings → Troubleshooting, for the console
             // (TRustDPI itself not running in this process).
@@ -138,6 +141,36 @@ fn main() {
     init_log(false);
     log::info!("TRustDPI {} starting", env!("CARGO_PKG_VERSION"));
     gui::run(has("--minimized"));
+}
+
+/// `--dns`: the DNS Health Lab from the console. The configured resolvers
+/// (or `url` alone) asked for the test names; per resolver the median, p95
+/// and failures. Nothing is saved.
+fn dns_lab(url: Option<String>) {
+    use engine::resolvers;
+    let cfg = config::Config::load();
+    match url {
+        Some(u) => match resolvers::validate_url(&u) {
+            Ok(u) => resolvers::set_active(&[u]),
+            Err(e) => {
+                eprintln!("{u}: {e}");
+                std::process::exit(2);
+            }
+        },
+        None => resolvers::set_active(&cfg.dns_resolvers),
+    }
+    static NEVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    println!("Asking {} resolver(s) for {} ...", resolvers::active_urls().len(), resolvers::TEST_NAMES.join(", "));
+    for _ in 0..3 {
+        engine::doh::measure(&NEVER);
+    }
+    let view = resolvers::view(false);
+    println!("{:<16} {:>8} {:>8} {:>8}  address", "resolver", "median", "p95", "failed");
+    for r in view.resolvers.iter().filter(|r| r.active) {
+        let ms = |v: Option<u32>| v.map_or("-".to_string(), |m| format!("{m} ms"));
+        println!("{:<16} {:>8} {:>8} {:>8}  {}", r.name, ms(r.median_ms), ms(r.p95_ms), format!("{}/{}", r.errors, r.samples), r.url);
+    }
+    println!("First: {} ({})", view.first.unwrap_or_else(|| "-".into()), view.reason);
 }
 
 /// Whether a TRustDPI answers on `port` (not just any program there).

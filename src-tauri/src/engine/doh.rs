@@ -23,8 +23,6 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-/// The resolvers, by address.
-const RESOLVERS: [&str; 3] = ["https://1.1.1.1/dns-query", "https://8.8.8.8/resolve", "https://1.0.0.1/dns-query"];
 /// How long one resolver gets.
 const ASK_TIMEOUT: Duration = Duration::from_secs(3);
 /// The next resolver is asked this long after the one before, if no answer came yet.
@@ -63,6 +61,21 @@ pub fn ask_now(name: &str) -> Option<(Vec<IpAddr>, Duration)> {
     let start = Instant::now();
     let (ips, _) = rt.block_on(ask_all(client.clone(), name.to_ascii_lowercase()))?;
     Some((ips, start.elapsed()))
+}
+
+/// One test question to a resolver someone wants to add: its time in ms, or
+/// why it can't be used. Blocking.
+pub fn try_resolver(url: &str) -> Result<u32, String> {
+    let (rt, client) = doh().ok_or("DNS over HTTPS isn't available")?;
+    let start = Instant::now();
+    match rt.block_on(ask(client, url, "example.com")) {
+        Ok((ips, _)) if !ips.is_empty() => Ok(start.elapsed().as_millis().min(u128::from(u32::MAX)) as u32),
+        Ok(_) => Err("it answered, but with no address for example.com".into()),
+        Err(super::resolvers::Outcome::Timeout) => Err("no answer in 3 s".into()),
+        Err(super::resolvers::Outcome::Http) => Err("couldn't reach it over HTTPS".into()),
+        Err(super::resolvers::Outcome::Invalid) => Err("it doesn't speak the DNS JSON format (application/dns-json)".into()),
+        Err(_) => Err("it failed the question (server failure)".into()),
+    }
 }
 
 /// A TXT record's text, over DoH (for the ISP's name). Blocking.
@@ -140,6 +153,8 @@ pub fn forget() {
         }
     }
     c.rest_until = None;
+    drop(c);
+    super::resolvers::reset_health();
 }
 
 // ---- The hosts file ----
@@ -259,7 +274,7 @@ pub async fn resolve(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
                 }
                 // Answered, with no IPv4 address (an IPv6-only name, or no
                 // such name): DoH works, the system's DNS may have an IPv6 one.
-                Some(_) => return system(host, port).await,
+                Some(_) => return plain_dns(host, port).await,
                 None => {}
             }
         }
@@ -273,6 +288,17 @@ pub async fn resolve(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
             return Ok(at(&ips));
         }
     }
+    plain_dns(host, port).await
+}
+
+/// The system's (unencrypted) DNS while DoH is on but couldn't answer:
+/// counted, so it's never silent, and refused if the user turned it off.
+async fn plain_dns(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
+    use super::resolvers::{SYSTEM_FALLBACK, SYSTEM_FALLBACKS};
+    if !SYSTEM_FALLBACK.load(std::sync::atomic::Ordering::Relaxed) {
+        return Err(io::Error::new(io::ErrorKind::NotFound, format!("{host}: DNS over HTTPS couldn't answer, and falling back to the system's DNS is off")));
+    }
+    SYSTEM_FALLBACKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     system(host, port).await
 }
 
@@ -294,11 +320,11 @@ async fn system(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
 /// IPv4 address) is still an answer; it's kept in case no one has addresses.
 async fn ask_all(client: reqwest::Client, name: String) -> Option<(Vec<IpAddr>, Duration)> {
     let mut set = tokio::task::JoinSet::new();
-    for (i, url) in RESOLVERS.into_iter().enumerate() {
+    for (i, url) in super::resolvers::ordered().into_iter().enumerate() {
         let (client, name) = (client.clone(), name.clone());
         set.spawn(async move {
             tokio::time::sleep(STAGGER * i as u32).await;
-            ask(&client, url, &name).await
+            ask_recorded(&client, &url, &name).await
         });
     }
     let mut empty = None;
@@ -313,10 +339,57 @@ async fn ask_all(client: reqwest::Client, name: String) -> Option<(Vec<IpAddr>, 
 }
 
 /// One resolver's A records for `name`, and how long they may be kept.
-async fn ask(client: &reqwest::Client, url: &str, name: &str) -> Option<(Vec<IpAddr>, Duration)> {
-    let answer: serde_json::Value = client.get(url).query(&[("name", name), ("type", "A")]).header("accept", "application/dns-json").send().await.ok()?.error_for_status().ok()?.json().await.ok()?;
-    // No "Answer" (no such name, or no A record) is an answer too.
-    answer.get("Status")?;
+/// [`ask`], timed and written into the resolver's record.
+async fn ask_recorded(client: &reqwest::Client, url: &str, name: &str) -> Option<(Vec<IpAddr>, Duration)> {
+    use super::resolvers::{record, Outcome};
+    let start = Instant::now();
+    match ask(client, url, name).await {
+        Ok(found) => {
+            record(url, Outcome::Answered(start.elapsed().as_millis().min(u128::from(u32::MAX)) as u32));
+            Some(found)
+        }
+        Err(outcome) => {
+            record(url, outcome);
+            None
+        }
+    }
+}
+
+/// Ask every active resolver for the test names (one after another per
+/// resolver, resolvers side by side), recording each; stops early when
+/// `cancel` is set. Blocking; a few seconds at most.
+pub fn measure(cancel: &'static std::sync::atomic::AtomicBool) {
+    let Some((rt, client)) = doh() else { return };
+    rt.block_on(async {
+        let mut set = tokio::task::JoinSet::new();
+        for url in super::resolvers::active_urls() {
+            let client = client.clone();
+            set.spawn(async move {
+                for name in super::resolvers::TEST_NAMES {
+                    if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                        return;
+                    }
+                    let _ = ask_recorded(&client, &url, name).await;
+                }
+            });
+        }
+        while set.join_next().await.is_some() {}
+    });
+}
+
+/// One resolver's A records for `name`, and how long they may be kept; or
+/// what went wrong. No such name (NXDOMAIN) is an answer, with no address.
+async fn ask(client: &reqwest::Client, url: &str, name: &str) -> Result<(Vec<IpAddr>, Duration), super::resolvers::Outcome> {
+    use super::resolvers::Outcome;
+    let response = client.get(url).query(&[("name", name), ("type", "A")]).header("accept", "application/dns-json").send().await.map_err(|e| if e.is_timeout() { Outcome::Timeout } else { Outcome::Http })?;
+    let response = response.error_for_status().map_err(|_| Outcome::Http)?;
+    let answer: serde_json::Value = response.json().await.map_err(|e| if e.is_timeout() { Outcome::Timeout } else { Outcome::Invalid })?;
+    // 0: answered; 3: no such name. Anything else is the resolver failing.
+    match answer.get("Status").and_then(serde_json::Value::as_u64) {
+        Some(0 | 3) => {}
+        Some(_) => return Err(Outcome::ServFail),
+        None => return Err(Outcome::Invalid),
+    }
     let mut ttl = u64::MAX;
     let ips: Vec<IpAddr> = answer["Answer"]
         .as_array()
@@ -329,7 +402,7 @@ async fn ask(client: &reqwest::Client, url: &str, name: &str) -> Option<(Vec<IpA
         })
         .filter(|ip| !poisoned(ip))
         .collect();
-    Some((ips, Duration::from_secs(ttl.clamp(60, 3600))))
+    Ok((ips, Duration::from_secs(ttl.clamp(60, 3600))))
 }
 
 #[cfg(test)]

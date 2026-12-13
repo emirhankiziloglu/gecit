@@ -69,6 +69,7 @@ pub struct State {
     network_changed_at: Option<u64>,
     stats: StatsView,
     probe: ProbeView,
+    dns: crate::engine::resolvers::DnsView,
 }
 
 #[derive(Serialize)]
@@ -130,6 +131,28 @@ pub struct DiscordView {
     /// Running since before TRustDPI's proxy setting, not through TRustDPI: it
     /// didn't read the setting, so it can't get past the block.
     before_gecit: bool,
+}
+
+/// A DNS measurement is running / was asked to stop.
+static DNS_MEASURING: AtomicBool = AtomicBool::new(false);
+static DNS_CANCEL: AtomicBool = AtomicBool::new(false);
+
+impl Core {
+    /// Measure every active resolver on the test names, on a thread of its own.
+    pub fn measure_dns(&self) {
+        if DNS_MEASURING.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        DNS_CANCEL.store(false, Ordering::SeqCst);
+        std::thread::spawn(|| {
+            doh::measure(&DNS_CANCEL);
+            DNS_MEASURING.store(false, Ordering::SeqCst);
+        });
+    }
+
+    pub fn cancel_dns_measure(&self) {
+        DNS_CANCEL.store(true, Ordering::SeqCst);
+    }
 }
 
 /// Network changes seen; a strategy test started on an older one is redone.
@@ -195,6 +218,8 @@ impl Core {
             crate::lang::set(l);
         }
         doh::ENABLED.store(cfg.doh, Ordering::Relaxed);
+        crate::engine::resolvers::set_active(&cfg.dns_resolvers);
+        crate::engine::resolvers::SYSTEM_FALLBACK.store(cfg.dns_system_fallback, Ordering::Relaxed);
         let live = Arc::new(RwLock::new(Live { port: cfg.port, strategy: cfg.strategy, domains: cfg.domains.clone(), excluded: cfg.excluded.clone(), https_upgrade: cfg.https_upgrade, route_all: cfg.route_all }));
         Arc::new(Core {
             cfg: Mutex::new(cfg),
@@ -253,6 +278,7 @@ impl Core {
             network_changed_at: Some(self.network_changed_at.load(Ordering::Relaxed)).filter(|t| *t > 0),
             default_domains: crate::config::DEFAULT_DOMAINS.iter().map(|d| d.to_string()).collect(),
             stats: StatsView { total: s.total.load(Ordering::Relaxed), failed: s.failed.load(Ordering::Relaxed), discord_seen: Some(s.discord_seen.load(Ordering::Relaxed)).filter(|t| *t > 0) },
+            dns: crate::engine::resolvers::view(DNS_MEASURING.load(Ordering::Relaxed)),
             probe: ProbeView {
                 running: probe.running,
                 at: probe.report.as_ref().map(|(_, at)| *at),
@@ -575,6 +601,25 @@ impl Core {
             "autostart" => system::set_autostart(as_bool()?).map_err(|e| e.to_string())?,
             "close_to_tray" => self.cfg.lock().unwrap().close_to_tray = as_bool()?,
             "restart_discord_at_start" => self.cfg.lock().unwrap().restart_discord_at_start = as_bool()?,
+            "dns_system_fallback" => {
+                let on = as_bool()?;
+                crate::engine::resolvers::SYSTEM_FALLBACK.store(on, Ordering::Relaxed);
+                self.cfg.lock().unwrap().dns_system_fallback = on;
+            }
+            "dns_resolvers" => {
+                let mut list: Vec<String> = Vec::new();
+                for v in value.as_array().ok_or("dns_resolvers: a list")? {
+                    let url = crate::engine::resolvers::validate_url(v.as_str().ok_or("dns_resolvers: addresses")?)?;
+                    if !list.contains(&url) {
+                        list.push(url);
+                    }
+                }
+                if list.is_empty() {
+                    return Err("keep at least one resolver".into());
+                }
+                crate::engine::resolvers::set_active(&list);
+                self.cfg.lock().unwrap().dns_resolvers = list;
+            }
             "auto_update" => self.cfg.lock().unwrap().auto_update = as_bool()?,
             "language" => {
                 let l = value.as_str().filter(|l| crate::lang::CODES.contains(l)).ok_or("language: tr, en, ru or es")?;
