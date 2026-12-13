@@ -428,6 +428,21 @@ const ru: Record<string, string> = {
   "Copy the report": "Скопировать отчёт",
   "Run the doctor": "Запустить диагностику",
   "If something doesn’t work: it checks the path a connection takes, step by step, and the usual conflicts; paste the report when asking for help. The sites you visit and your IP address aren’t in it.": "Если что-то не работает: проверяет путь соединения шаг за шагом и частые конфликты; вставьте отчёт, когда просите помощи. Посещаемых сайтов и вашего IP-адреса в нём нет.",
+  "Unnamed network": "Безымянная сеть",
+  "Networks": "Сети",
+  "The last method that worked is remembered for each network; with automatic choice on, it’s used at once when you’re back there, and the test still runs after. Networks are known by a salted ID unique to this computer: no IP address or network name is kept.": "Для каждой сети запоминается последний сработавший метод; при автоматическом выборе он сразу используется, когда вы снова в этой сети, а проверка всё равно проходит потом. Сети распознаются по «солёному» идентификатору, уникальному для этого компьютера: IP-адреса и названия сетей не сохраняются.",
+  "No network yet: this one shows up once the methods have been tested here.": "Сетей пока нет: эта появится, когда методы будут проверены здесь.",
+  "The network’s name": "Название сети",
+  "Rename": "Переименовать",
+  "This network": "Эта сеть",
+  "Not blocked": "Не заблокировано",
+  "Last worked: {method} · {ago}": "Последний сработавший: {method} · {ago}",
+  "No method has worked here yet": "Здесь пока не сработал ни один метод",
+  "Back to the last method that worked": "Возвращён последний сработавший метод",
+  "Use the last one that worked": "Использовать последний сработавший",
+  "Forget": "Забыть",
+  "Forget {name}": "Забыть {name}",
+  "Network forgotten": "Сеть забыта",
 };
 
 export default ru;

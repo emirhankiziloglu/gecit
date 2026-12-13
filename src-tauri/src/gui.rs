@@ -400,7 +400,9 @@ pub fn run(minimized: bool) {
             if minimized {
                 restart_early_discord(app.handle().clone(), core.inner().clone());
             }
-            if core.cfg.lock().unwrap().auto_strategy {
+            let auto = core.cfg.lock().unwrap().auto_strategy;
+            core.use_known_network(auto);
+            if auto {
                 core.run_probe(true);
             }
             check_for_updates_now_and_then(core.inner().clone());

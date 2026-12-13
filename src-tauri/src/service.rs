@@ -71,6 +71,14 @@ pub struct State {
     stats: StatsView,
     probe: ProbeView,
     dns: crate::engine::resolvers::DnsView,
+    networks: NetworksView,
+}
+
+#[derive(Serialize)]
+struct NetworksView {
+    /// The network this computer is on now (its ID); None: offline.
+    current: Option<String>,
+    list: Vec<crate::profiles::Profile>,
 }
 
 #[derive(Serialize)]
@@ -291,6 +299,7 @@ impl Core {
             default_domains: crate::config::DEFAULT_DOMAINS.iter().map(|d| d.to_string()).collect(),
             stats: StatsView { total: s.total.load(Ordering::Relaxed), failed: s.failed.load(Ordering::Relaxed), discord_seen: Some(s.discord_seen.load(Ordering::Relaxed)).filter(|t| *t > 0) },
             dns: crate::engine::resolvers::view(DNS_MEASURING.load(Ordering::Relaxed)),
+            networks: NetworksView { current: crate::profiles::current_id(), list: crate::profiles::list() },
             probe: ProbeView {
                 running: probe.running,
                 at: probe.report.as_ref().map(|(_, at)| *at),
@@ -524,8 +533,27 @@ impl Core {
         if auto {
             RETEST_APPLIES.store(true, Ordering::SeqCst);
         }
+        self.use_known_network(auto);
         if self.running() {
             self.run_probe(auto);
+        }
+    }
+
+    /// On a network TRustDPI knows, with automatic choice on: its last known
+    /// good method at once (the test that follows has the last word).
+    pub fn use_known_network(&self, auto: bool) {
+        let Some(id) = crate::profiles::current_id() else { return };
+        let p = crate::profiles::seen(&id);
+        if !auto {
+            return;
+        }
+        if let Some(good) = p.good {
+            let mut l = self.live.write().unwrap();
+            if l.strategy != good {
+                log::info!("a known network: {} (its last known good) until the test says otherwise", good.label());
+                l.strategy = good;
+                crate::engine::forget_learned_ways();
+            }
         }
     }
 
@@ -556,6 +584,12 @@ impl Core {
             };
             RETEST_APPLIES.store(false, Ordering::SeqCst);
             log::info!("strategy test: blocked={} best={:?}", report.blocked, report.best.map(Strategy::label));
+            // This network's last known good (unless nothing could be tested).
+            if report.rows.iter().any(|r| !r.outcomes.is_empty()) {
+                if let Some(id) = crate::profiles::current_id() {
+                    crate::profiles::record(&id, report.best, report.blocked);
+                }
+            }
             if apply {
                 if let Some(best) = report.best {
                     // Unless a strategy was picked (or automatic turned off)
@@ -615,6 +649,25 @@ impl Core {
                     self.apply_system_proxy(true)?;
                 }
                 return Ok(());
+            }
+            "network_name" => {
+                let id = value.get("id").and_then(|v| v.as_str()).ok_or("network_name: id")?;
+                let name = value.get("name").and_then(|v| v.as_str()).ok_or("network_name: name")?;
+                return crate::profiles::rename(id, name);
+            }
+            "forget_network" => {
+                crate::profiles::forget(value.as_str().ok_or("forget_network: an ID")?);
+                return Ok(());
+            }
+            "use_last_good" => {
+                // This network's last known good, as a pick by hand for now
+                // (automatic choice, if on, stays on).
+                let id = value.as_str().ok_or("use_last_good: an ID")?;
+                let good = crate::profiles::get(id).and_then(|p| p.good).ok_or("no method has worked on that network yet")?;
+                MANUAL_PICKS.fetch_add(1, Ordering::SeqCst);
+                self.live.write().unwrap().strategy = good;
+                crate::engine::forget_learned_ways();
+                self.cfg.lock().unwrap().strategy = good;
             }
             "gaming_safe" => {
                 let on = as_bool()?;

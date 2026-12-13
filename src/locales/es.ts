@@ -428,6 +428,21 @@ const es: Record<string, string> = {
   "Copy the report": "Copiar el informe",
   "Run the doctor": "Ejecutar el diagnóstico",
   "If something doesn’t work: it checks the path a connection takes, step by step, and the usual conflicts; paste the report when asking for help. The sites you visit and your IP address aren’t in it.": "Si algo no funciona: revisa paso a paso el camino de una conexión y los conflictos habituales; pega el informe al pedir ayuda. Los sitios que visitas y tu dirección IP no están en él.",
+  "Unnamed network": "Red sin nombre",
+  "Networks": "Redes",
+  "The last method that worked is remembered for each network; with automatic choice on, it’s used at once when you’re back there, and the test still runs after. Networks are known by a salted ID unique to this computer: no IP address or network name is kept.": "Se recuerda el último método que funcionó en cada red; con la elección automática, se usa al instante al volver a ella, y la prueba se hace igualmente después. Las redes se reconocen por un ID con sal propio de este equipo: no se guardan direcciones IP ni nombres de red.",
+  "No network yet: this one shows up once the methods have been tested here.": "Aún no hay redes: esta aparecerá cuando se prueben los métodos aquí.",
+  "The network’s name": "El nombre de la red",
+  "Rename": "Cambiar el nombre",
+  "This network": "Esta red",
+  "Not blocked": "No bloqueado",
+  "Last worked: {method} · {ago}": "Último que funcionó: {method} · {ago}",
+  "No method has worked here yet": "Aún no ha funcionado ningún método aquí",
+  "Back to the last method that worked": "Se volvió al último método que funcionó",
+  "Use the last one that worked": "Usar el último que funcionó",
+  "Forget": "Olvidar",
+  "Forget {name}": "Olvidar {name}",
+  "Network forgotten": "Red olvidada",
 };
 
 export default es;

@@ -8,6 +8,7 @@ import { useUpdateText } from '../UpdateBanner';
 import { PageHeader, Section, SettingRow, SwitchRow } from '../kit';
 import MethodSection from './Method';
 import DnsSection from './DnsSection';
+import NetworksSection from './NetworksSection';
 import DiagnosticsDialog from '../DiagnosticsDialog';
 
 const REPO = 'https://github.com/emirhankiziloglu/gecit';
@@ -43,6 +44,8 @@ export default function Settings({ state, refresh }: PageProps) {
         <MethodSection state={state} refresh={refresh} />
 
         <DnsSection state={state} refresh={refresh} />
+
+        <NetworksSection state={state} refresh={refresh} />
 
         <Section title={t('Bağlantı', 'Connection')}>
           <SwitchRow

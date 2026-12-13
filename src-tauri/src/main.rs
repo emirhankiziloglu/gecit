@@ -9,6 +9,7 @@ mod doctor;
 mod engine;
 mod gui;
 mod lang;
+mod profiles;
 mod service;
 mod system;
 mod update;

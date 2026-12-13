@@ -82,6 +82,7 @@ export interface GecitState {
   /** This session: connections, failed ones, when Discord's traffic last went through (ms). */
   stats: { total: number; failed: number; discord_seen: number | null };
   dns: DnsInfo;
+  networks: { current: string | null; list: NetworkProfile[] };
   probe: {
     running: boolean;
     at: number | null;
@@ -118,6 +119,17 @@ export interface AppCoverage {
   udp: boolean;
   game: boolean;
   route: Route;
+}
+
+/** A network TRustDPI has been on (known by a salted ID, no address). */
+export interface NetworkProfile {
+  id: string;
+  name: string;
+  /** The last method that worked there. */
+  good: Strategy | null;
+  good_at: number;
+  blocked: boolean | null;
+  seen_at: number;
 }
 
 /** One doctor step or conflict check. */
@@ -252,6 +264,14 @@ const mockState: GecitState = {
   default_domains: ['discord.com', 'discordapp.com', 'discordapp.net', 'discord.gg', 'discord.media', 'discordcdn.com', 'discord.dev', 'discord.new', 'discord.gift', 'discordstatus.com', 'dis.gd', 'roblox.com', 'rbxcdn.com', 'rbx.com', 'wattpad.com'],
   pac_url: 'http://127.0.0.1:10801/gecit.pac?v=f5c1be20',
   stats: { total: 128, failed: 0, discord_seen: now - 4_000 },
+  networks: {
+    current: '3f9a1c07b2e4',
+    list: [
+      { id: '3f9a1c07b2e4', name: 'Ev', good: 'tlsrec-sni', good_at: now - 120_000, blocked: true, seen_at: now - 5_000 },
+      { id: 'a81d55e0c93b', name: '', good: 'tcp-sni', good_at: now - 86_400_000 * 3, blocked: true, seen_at: now - 86_400_000 * 3 },
+      { id: '0c4be2917fd6', name: 'Ofis', good: null, good_at: 0, blocked: false, seen_at: now - 86_400_000 * 9 },
+    ],
+  },
   dns: {
     resolvers: [
       { name: 'Cloudflare', url: 'https://1.1.1.1/dns-query', preset: true, active: true, median_ms: 31, p95_ms: 58, samples: 24, errors: 0, timeouts: 0, last: now - 3_000 },
