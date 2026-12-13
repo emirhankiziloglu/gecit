@@ -230,7 +230,9 @@ mod tests {
     fn precedence() {
         use Rule::*;
         use Via::*;
-        let cases: &[(bool, bool, &str, bool, bool, Via, Rule, Option<&str>)] = &[
+        /// (all sites, gaming, host, http, hosts-blocked, via, rule, matched)
+        type Case<'a> = (bool, bool, &'a str, bool, bool, Via, Rule, Option<&'a str>);
+        let cases: &[Case] = &[
             (true, false, "intranet", false, false, Direct, Local, None),
             (true, false, "printer.local", false, false, Direct, Local, None),
             (true, false, "192.168.1.1", false, false, Direct, Local, None),
