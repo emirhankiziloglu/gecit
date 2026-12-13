@@ -135,7 +135,11 @@ pub fn origin_form(head: &str, host: &str, port: u16) -> String {
         out.push_str("\r\n");
     }
     if !has_host {
-        if port == 80 { out.push_str(&format!("Host: {host}\r\n")) } else { out.push_str(&format!("Host: {host}:{port}\r\n")) }
+        if port == 80 {
+            out.push_str(&format!("Host: {host}\r\n"))
+        } else {
+            out.push_str(&format!("Host: {host}:{port}\r\n"))
+        }
     }
     out.push_str("Connection: close\r\n\r\n");
     out

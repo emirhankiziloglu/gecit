@@ -115,10 +115,10 @@ pub fn poisoned(ip: &IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
             const BLOCK_PAGES: [Ipv4Addr; 4] = [
-                Ipv4Addr::new(195, 175, 254, 2),  // Türk Telekom
-                Ipv4Addr::new(193, 192, 98, 41),  // BTK / TİB
-                Ipv4Addr::new(213, 14, 227, 50),  // Turkcell Superonline
-                Ipv4Addr::new(85, 29, 30, 50),    // Vodafone
+                Ipv4Addr::new(195, 175, 254, 2), // Türk Telekom
+                Ipv4Addr::new(193, 192, 98, 41), // BTK / TİB
+                Ipv4Addr::new(213, 14, 227, 50), // Turkcell Superonline
+                Ipv4Addr::new(85, 29, 30, 50),   // Vodafone
             ];
             // Not private addresses: a modem's page or a company's server
             // (router.asus.com, a VPN's names) is one, from the local DNS.
@@ -314,18 +314,7 @@ async fn ask_all(client: reqwest::Client, name: String) -> Option<(Vec<IpAddr>, 
 
 /// One resolver's A records for `name`, and how long they may be kept.
 async fn ask(client: &reqwest::Client, url: &str, name: &str) -> Option<(Vec<IpAddr>, Duration)> {
-    let answer: serde_json::Value = client
-        .get(url)
-        .query(&[("name", name), ("type", "A")])
-        .header("accept", "application/dns-json")
-        .send()
-        .await
-        .ok()?
-        .error_for_status()
-        .ok()?
-        .json()
-        .await
-        .ok()?;
+    let answer: serde_json::Value = client.get(url).query(&[("name", name), ("type", "A")]).header("accept", "application/dns-json").send().await.ok()?.error_for_status().ok()?.json().await.ok()?;
     // No "Answer" (no such name, or no A record) is an answer too.
     answer.get("Status")?;
     let mut ttl = u64::MAX;
@@ -353,7 +342,7 @@ mod tests {
         assert_eq!(h.get("adobe.io"), Some(&vec!["0.0.0.0".parse().unwrap()]));
         assert_eq!(h.get("cc-api.adobe.io"), Some(&vec!["0.0.0.0".parse().unwrap()]));
         assert_eq!(h.get("nas.home"), Some(&vec!["192.168.1.5".parse().unwrap()]));
-        assert!(h.get("name").is_none());
+        assert!(!h.contains_key("name"));
     }
 
     #[test]

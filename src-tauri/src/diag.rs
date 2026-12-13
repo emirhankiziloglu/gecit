@@ -45,14 +45,19 @@ pub fn isp() -> (Option<String>, Option<bool>) {
     let Some(IpAddr::V4(ip)) = field("ip=").and_then(|ip| ip.parse().ok()) else { return (None, warp) };
     let o = ip.octets();
     // "9121 | 85.96.0.0/12 | TR | ripencc | 2003-…": the network number.
-    let asn = twice(|| doh::txt(&format!("{}.{}.{}.{}.origin.asn.cymru.com", o[3], o[2], o[1], o[0]))).and_then(|t| t.split('|').next().map(|a| a.trim().to_string())).filter(|a| a.chars().all(|c| c.is_ascii_digit()) && !a.is_empty());
+    let asn = twice(|| doh::txt(&format!("{}.{}.{}.{}.origin.asn.cymru.com", o[3], o[2], o[1], o[0])))
+        .and_then(|t| t.split('|').next().map(|a| a.trim().to_string()))
+        .filter(|a| a.chars().all(|c| c.is_ascii_digit()) && !a.is_empty());
     let Some(asn) = asn else { return (None, warp) };
     // "9121 | TR | ripencc | 2001-… | TTNET, TR": its name.
     let name = twice(|| doh::txt(&format!("AS{asn}.asn.cymru.com"))).and_then(|t| t.rsplit('|').next().map(|n| n.trim().to_string())).filter(|n| !n.is_empty());
-    (Some(match name {
-        Some(n) => format!("{n} (AS{asn})"),
-        None => format!("AS{asn}"),
-    }), warp)
+    (
+        Some(match name {
+            Some(n) => format!("{n} (AS{asn})"),
+            None => format!("AS{asn}"),
+        }),
+        warp,
+    )
 }
 
 /// A lookup that can drop once on a busy network: tried a second time.

@@ -110,12 +110,7 @@ mod imp {
             if InternetQueryOptionW(std::ptr::null(), INTERNET_OPTION_PER_CONNECTION_OPTION, &mut list as *mut _ as *mut _, &mut size) == 0 {
                 return Err(io::Error::last_os_error());
             }
-            Ok(ProxySetting {
-                flags: options[0].Value.dwValue,
-                script: read_str(options[1].Value.pszValue),
-                server: read_str(options[2].Value.pszValue),
-                bypass: read_str(options[3].Value.pszValue),
-            })
+            Ok(ProxySetting { flags: options[0].Value.dwValue, script: read_str(options[1].Value.pszValue), server: read_str(options[2].Value.pszValue), bypass: read_str(options[3].Value.pszValue) })
         }
     }
 
@@ -178,12 +173,7 @@ mod imp {
         let before = proxy_setting()?;
         let ours = before.script.as_deref().is_some_and(is_ours) && before.flags & PROXY_TYPE_AUTO_PROXY_URL != 0;
         set_restore_at_sign_in(true);
-        set_proxy_setting(&ProxySetting {
-            flags: PROXY_TYPE_DIRECT | PROXY_TYPE_AUTO_PROXY_URL | PROXY_TYPE_PROXY,
-            script: Some(script.to_string()),
-            server: Some(server.to_string()),
-            bypass: Some(BYPASS.to_string()),
-        })?;
+        set_proxy_setting(&ProxySetting { flags: PROXY_TYPE_DIRECT | PROXY_TYPE_AUTO_PROXY_URL | PROXY_TYPE_PROXY, script: Some(script.to_string()), server: Some(server.to_string()), bypass: Some(BYPASS.to_string()) })?;
         Ok((!ours).then_some(before))
     }
 
@@ -281,12 +271,7 @@ mod imp {
     /// SplitWire-Turkey's drover (version.dll + drover.ini in Discord's app
     /// folders), which forces Discord through ByeDPI on 127.0.0.1:1080.
     pub fn drover_installed(d: &Discord) -> bool {
-        std::fs::read_dir(&d.dir)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter(|e| e.file_name().to_string_lossy().starts_with("app-"))
-            .any(|e| e.path().join("drover.ini").is_file())
+        std::fs::read_dir(&d.dir).into_iter().flatten().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("app-")).any(|e| e.path().join("drover.ini").is_file())
     }
 
     fn hidden(cmd: &mut std::process::Command) -> &mut std::process::Command {
@@ -519,11 +504,7 @@ mod imp {
     fn service_proxy(service: &str) -> io::Result<ServiceProxy> {
         let text = output(Command::new("/usr/sbin/networksetup").args(["-getautoproxyurl", service]))?;
         let field = |name: &str| text.lines().find_map(|l| l.trim().strip_prefix(name).map(|v| v.trim().to_string()));
-        Ok(ServiceProxy {
-            name: service.to_string(),
-            url: field("URL:").filter(|u| !u.is_empty() && u != "(null)"),
-            on: field("Enabled:").is_some_and(|v| v.eq_ignore_ascii_case("yes")),
-        })
+        Ok(ServiceProxy { name: service.to_string(), url: field("URL:").filter(|u| !u.is_empty() && u != "(null)"), on: field("Enabled:").is_some_and(|v| v.eq_ignore_ascii_case("yes")) })
     }
 
     /// Every enabled service's automatic proxy configuration.
@@ -568,12 +549,7 @@ mod imp {
             let lines: Vec<String> = before
                 .services
                 .iter()
-                .flat_map(|s| {
-                    [
-                        format!("/usr/sbin/networksetup -setautoproxyurl {} {}", quote(&s.name), quote(script)),
-                        format!("/usr/sbin/networksetup -setautoproxystate {} on", quote(&s.name)),
-                    ]
-                })
+                .flat_map(|s| [format!("/usr/sbin/networksetup -setautoproxyurl {} {}", quote(&s.name), quote(script)), format!("/usr/sbin/networksetup -setautoproxystate {} on", quote(&s.name))])
                 .collect();
             networksetup(&lines)?;
         }
@@ -624,12 +600,7 @@ mod imp {
         [("Discord", "Discord.app", "Discord"), ("Discord PTB", "Discord PTB.app", "Discord PTB"), ("Discord Canary", "Discord Canary.app", "Discord Canary")]
             .into_iter()
             .filter_map(|(name, bundle, exe)| {
-                [Some(PathBuf::from("/Applications")), home.as_ref().map(|h| h.join("Applications"))]
-                    .into_iter()
-                    .flatten()
-                    .map(|dir| dir.join(bundle))
-                    .find(|p| p.is_dir())
-                    .map(|dir| Discord { name, dir, exe })
+                [Some(PathBuf::from("/Applications")), home.as_ref().map(|h| h.join("Applications"))].into_iter().flatten().map(|dir| dir.join(bundle)).find(|p| p.is_dir()).map(|dir| Discord { name, dir, exe })
             })
             .collect()
     }
@@ -671,10 +642,7 @@ mod imp {
     }
 
     fn warp_cli() -> Option<PathBuf> {
-        ["/usr/local/bin/warp-cli", "/opt/homebrew/bin/warp-cli", "/Applications/Cloudflare WARP.app/Contents/Resources/warp-cli"]
-            .into_iter()
-            .map(PathBuf::from)
-            .find(|p| p.is_file())
+        ["/usr/local/bin/warp-cli", "/opt/homebrew/bin/warp-cli", "/Applications/Cloudflare WARP.app/Contents/Resources/warp-cli"].into_iter().map(PathBuf::from).find(|p| p.is_file())
     }
 
     fn warp_output(cmd: &mut Command) -> io::Result<String> {

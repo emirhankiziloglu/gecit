@@ -56,12 +56,7 @@ struct Updater {
 
 fn updater() -> &'static Mutex<Updater> {
     static U: OnceLock<Mutex<Updater>> = OnceLock::new();
-    U.get_or_init(|| {
-        Mutex::new(Updater {
-            view: UpdateView { status: "idle", latest: None, page: None, progress: None, error: None, checked_at: None, can_install: kind().is_some() },
-            found: None,
-        })
-    })
+    U.get_or_init(|| Mutex::new(Updater { view: UpdateView { status: "idle", latest: None, page: None, progress: None, error: None, checked_at: None, can_install: kind().is_some() }, found: None }))
 }
 
 pub fn view() -> UpdateView {
@@ -185,15 +180,7 @@ async fn latest() -> Result<Option<Found>, String> {
     if let Some(token) = std::env::var("GITHUB_TOKEN").ok().filter(|t| !t.is_empty()) {
         request = request.bearer_auth(token);
     }
-    let release: serde_json::Value = request
-        .send()
-        .await
-        .map_err(|e| format!("GitHub: {e}"))?
-        .error_for_status()
-        .map_err(|e| format!("GitHub: {e}"))?
-        .json()
-        .await
-        .map_err(|e| format!("GitHub: {e}"))?;
+    let release: serde_json::Value = request.send().await.map_err(|e| format!("GitHub: {e}"))?.error_for_status().map_err(|e| format!("GitHub: {e}"))?.json().await.map_err(|e| format!("GitHub: {e}"))?;
     let version = release["tag_name"].as_str().ok_or("GitHub: no version in the release")?.trim_start_matches('v').to_string();
     if !newer(&version, &current()) {
         return Ok(None);

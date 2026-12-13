@@ -5,10 +5,10 @@
 
 mod config;
 mod diag;
-mod service;
 mod engine;
 mod gui;
 mod lang;
+mod service;
 mod system;
 mod update;
 
@@ -93,8 +93,12 @@ fn main() {
                     .replacen("Geçit: stopped · system proxy off · ", "Geçit: running (in the window; this report is from the console) · ", 1)
                     .lines()
                     .filter(|l| !l.starts_with("This session:") && !l.starts_with("Needed another way:"))
-                    .map(|l| format!("{l}
-"))
+                    .map(|l| {
+                        format!(
+                            "{l}
+"
+                        )
+                    })
                     .collect::<String>()
             } else {
                 report.replacen("Geçit: stopped", "Geçit: not running", 1)

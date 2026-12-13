@@ -1,7 +1,7 @@
 //! The window (Material UI, in WebView2) and the notification-area icon.
 
-use crate::service::{Core, DiscordView, State};
 use crate::lang::t;
+use crate::service::{Core, DiscordView, State};
 use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -271,7 +271,26 @@ pub fn run(minimized: bool) {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_window(app)))
         .manage(core.clone())
-        .invoke_handler(tauri::generate_handler![get_state, start, stop, set_setting, run_probe, get_discord, restart_discord, restore_proxy, open_logs, open_url, set_title_bar, get_warp, set_warp, quit, check_update, install_update, test_site, diagnostics])
+        .invoke_handler(tauri::generate_handler![
+            get_state,
+            start,
+            stop,
+            set_setting,
+            run_probe,
+            get_discord,
+            restart_discord,
+            restore_proxy,
+            open_logs,
+            open_url,
+            set_title_bar,
+            get_warp,
+            set_warp,
+            quit,
+            check_update,
+            install_update,
+            test_site,
+            diagnostics
+        ])
         .setup(move |app| {
             let show = MenuItem::with_id(app, "show", t("Geçit'i aç", "Open Geçit"), true, None::<&str>)?;
             let toggle = MenuItem::with_id(app, "toggle", t("Durdur", "Stop"), true, None::<&str>)?;

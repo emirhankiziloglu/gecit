@@ -181,10 +181,7 @@ fn split_authority(authority: &str, default: u16) -> Option<(String, u16)> {
 }
 
 async fn respond(client: &mut TcpStream, status: &str, content_type: &str, body: &str) -> io::Result<()> {
-    let head = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n",
-        body.len()
-    );
+    let head = format!("HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n", body.len());
     client.write_all(head.as_bytes()).await?;
     client.write_all(body.as_bytes()).await?;
     client.shutdown().await
@@ -360,10 +357,7 @@ async fn connect(host: &str, port: u16, stats: &Stats, turn: usize, live: &Arc<R
         if addrs.is_empty() && before > 0 {
             stats.failed.fetch_add(1, Ordering::Relaxed);
             note_failure(host, &io::Error::other("points at a local network address; refused"));
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                format!("{host} points at a local network address; add it to Geçit's “Keep out of Geçit” list to open it"),
-            ));
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("{host} points at a local network address; add it to Geçit's “Keep out of Geçit” list to open it")));
         }
     }
     let mut last = None;
@@ -674,7 +668,7 @@ pub fn learned_counts() -> Vec<(Strategy, usize)> {
             }
         }
     }
-    counts.sort_by(|a, b| b.1.cmp(&a.1));
+    counts.sort_by_key(|c| std::cmp::Reverse(c.1));
     counts
 }
 

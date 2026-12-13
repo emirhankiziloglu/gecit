@@ -166,10 +166,7 @@ fn local_offset_secs() -> i64 {
     {
         use winreg::enums::HKEY_LOCAL_MACHINE;
         // Bias is minutes to add to local time to get UTC; ActiveTimeBias includes summer time.
-        winreg::RegKey::predef(HKEY_LOCAL_MACHINE)
-            .open_subkey(r"SYSTEM\CurrentControlSet\Control\TimeZoneInformation")
-            .and_then(|k| k.get_value::<u32, _>("ActiveTimeBias"))
-            .map_or(0, |b| -i64::from(b as i32) * 60)
+        winreg::RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(r"SYSTEM\CurrentControlSet\Control\TimeZoneInformation").and_then(|k| k.get_value::<u32, _>("ActiveTimeBias")).map_or(0, |b| -i64::from(b as i32) * 60)
     }
     #[cfg(not(windows))]
     {
@@ -225,7 +222,13 @@ impl Core {
         let s = &self.stats;
         State {
             version: env!("CARGO_PKG_VERSION"),
-            platform: if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "macos" } else { "linux" },
+            platform: if cfg!(windows) {
+                "windows"
+            } else if cfg!(target_os = "macos") {
+                "macos"
+            } else {
+                "linux"
+            },
             running: engine_port.is_some(),
             port: engine_port.unwrap_or(cfg.port),
             error: self.error.lock().unwrap().clone(),
@@ -249,11 +252,7 @@ impl Core {
             discord_restarted_at: Some(self.discord_restarted_at.load(Ordering::Relaxed)).filter(|t| *t > 0),
             network_changed_at: Some(self.network_changed_at.load(Ordering::Relaxed)).filter(|t| *t > 0),
             default_domains: crate::config::DEFAULT_DOMAINS.iter().map(|d| d.to_string()).collect(),
-            stats: StatsView {
-                total: s.total.load(Ordering::Relaxed),
-                failed: s.failed.load(Ordering::Relaxed),
-                discord_seen: Some(s.discord_seen.load(Ordering::Relaxed)).filter(|t| *t > 0),
-            },
+            stats: StatsView { total: s.total.load(Ordering::Relaxed), failed: s.failed.load(Ordering::Relaxed), discord_seen: Some(s.discord_seen.load(Ordering::Relaxed)).filter(|t| *t > 0) },
             probe: ProbeView {
                 running: probe.running,
                 at: probe.report.as_ref().map(|(_, at)| *at),
@@ -408,7 +407,13 @@ impl Core {
             out,
             "Geçit: {} · system proxy {} · {} · port {} · DoH {} · HTTPS upgrade {}",
             if self.running() { "running" } else { "stopped" },
-            if self.proxy_on.load(Ordering::Relaxed) { "on" } else if cfg.system_proxy && self.running() { "NOT applied" } else { "off" },
+            if self.proxy_on.load(Ordering::Relaxed) {
+                "on"
+            } else if cfg.system_proxy && self.running() {
+                "NOT applied"
+            } else {
+                "off"
+            },
             if cfg.route_all { "all sites".to_string() } else { format!("{} listed sites", cfg.domains.len()) },
             cfg.port,
             if cfg.doh { "on" } else { "off" },
@@ -436,7 +441,13 @@ impl Core {
                 out,
                 "{}: {}{}",
                 d.name,
-                if !d.running { "closed" } else if d.before_gecit { "running, opened before Geçit" } else { "running" },
+                if !d.running {
+                    "closed"
+                } else if d.before_gecit {
+                    "running, opened before Geçit"
+                } else {
+                    "running"
+                },
                 if d.drover { " · SplitWire drover installed" } else { "" }
             );
         }
@@ -592,17 +603,12 @@ impl Core {
                 return Ok(());
             }
             "domains" | "excluded" => {
-                let list: Vec<String> = value
-                    .as_array()
-                    .ok_or("a list of sites")?
-                    .iter()
-                    .filter_map(|v| v.as_str().and_then(normalize_domain))
-                    .fold(Vec::new(), |mut acc, d| {
-                        if !acc.contains(&d) {
-                            acc.push(d);
-                        }
-                        acc
-                    });
+                let list: Vec<String> = value.as_array().ok_or("a list of sites")?.iter().filter_map(|v| v.as_str().and_then(normalize_domain)).fold(Vec::new(), |mut acc, d| {
+                    if !acc.contains(&d) {
+                        acc.push(d);
+                    }
+                    acc
+                });
                 if key == "domains" {
                     self.live.write().unwrap().domains = list.clone();
                     self.cfg.lock().unwrap().domains = list;
@@ -629,13 +635,7 @@ impl Core {
             .into_iter()
             .map(|d| {
                 let running = running.iter().any(|r| r.eq_ignore_ascii_case(d.exe));
-                DiscordView {
-                    name: d.name,
-                    path: d.dir.display().to_string(),
-                    before_gecit: running && self.discord_before_gecit(&d),
-                    running,
-                    drover: system::drover_installed(&d),
-                }
+                DiscordView { name: d.name, path: d.dir.display().to_string(), before_gecit: running && self.discord_before_gecit(&d), running, drover: system::drover_installed(&d) }
             })
             .collect()
     }
@@ -747,21 +747,11 @@ fn running_exes() -> Vec<String> {
     {
         use std::os::windows::process::CommandExt;
         let out = std::process::Command::new("tasklist").args(["/FO", "CSV", "/NH"]).creation_flags(0x0800_0000).output();
-        out.map(|o| {
-            String::from_utf8_lossy(&o.stdout)
-                .lines()
-                .filter_map(|l| l.split(',').next().map(|n| n.trim_matches('"').to_string()))
-                .collect()
-        })
-        .unwrap_or_default()
+        out.map(|o| String::from_utf8_lossy(&o.stdout).lines().filter_map(|l| l.split(',').next().map(|n| n.trim_matches('"').to_string())).collect()).unwrap_or_default()
     }
     #[cfg(target_os = "macos")]
     {
-        std::process::Command::new("/bin/ps")
-            .args(["-axco", "comm="])
-            .output()
-            .map(|o| String::from_utf8_lossy(&o.stdout).lines().map(|l| l.trim().to_string()).collect())
-            .unwrap_or_default()
+        std::process::Command::new("/bin/ps").args(["-axco", "comm="]).output().map(|o| String::from_utf8_lossy(&o.stdout).lines().map(|l| l.trim().to_string()).collect()).unwrap_or_default()
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     Vec::new()

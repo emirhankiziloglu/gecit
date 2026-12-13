@@ -73,7 +73,11 @@ const DISCORD_DOMAINS: [&str; 11] = ["discord.com", "discordapp.com", "discordap
 
 /// How a server is keyed (what's learned for it): `host`, or `host:port` off 443.
 pub fn host_key(host: &str, port: u16) -> String {
-    if port == 443 { host.to_ascii_lowercase() } else { format!("{}:{port}", host.to_ascii_lowercase()) }
+    if port == 443 {
+        host.to_ascii_lowercase()
+    } else {
+        format!("{}:{port}", host.to_ascii_lowercase())
+    }
 }
 
 impl Stats {
@@ -183,9 +187,7 @@ pub fn pac(port: u16, domains: &[String], excluded: &[String], http_too: bool, a
     body.push_str(PAC_LOCAL);
     if !excluded.is_empty() {
         let list = excluded.iter().map(|d| format!("\"{d}\"")).collect::<Vec<_>>().join(", ");
-        body.push_str(&format!(
-            "  var direct = [{list}];\n  for (var j = 0; j < direct.length; j++) {{\n    if (host === direct[j] || dnsDomainIs(host, \".\" + direct[j])) return \"DIRECT\";\n  }}\n"
-        ));
+        body.push_str(&format!("  var direct = [{list}];\n  for (var j = 0; j < direct.length; j++) {{\n    if (host === direct[j] || dnsDomainIs(host, \".\" + direct[j])) return \"DIRECT\";\n  }}\n"));
     }
     if all {
         body.push_str(&format!("  return \"{via}\";\n"));
@@ -194,15 +196,10 @@ pub fn pac(port: u16, domains: &[String], excluded: &[String], http_too: bool, a
             body.push_str(&format!("  if (url.substring(0, 5) === \"http:\") return \"{via}\";\n"));
         }
         let list = domains.iter().map(|d| format!("\"{d}\"")).collect::<Vec<_>>().join(", ");
-        body.push_str(&format!(
-            "  var sites = [{list}];\n  for (var i = 0; i < sites.length; i++) {{\n    if (host === sites[i] || dnsDomainIs(host, \".\" + sites[i])) return \"{via}\";\n  }}\n  return \"DIRECT\";\n"
-        ));
+        body.push_str(&format!("  var sites = [{list}];\n  for (var i = 0; i < sites.length; i++) {{\n    if (host === sites[i] || dnsDomainIs(host, \".\" + sites[i])) return \"{via}\";\n  }}\n  return \"DIRECT\";\n"));
     }
     let scope = if all { "every site goes through" } else { "only the listed sites go through" };
-    format!(
-        "// Geçit {}: {scope} 127.0.0.1:{port}; local addresses go directly.\nfunction FindProxyForURL(url, host) {{\n{body}}}\n",
-        env!("CARGO_PKG_VERSION")
-    )
+    format!("// Geçit {}: {scope} 127.0.0.1:{port}; local addresses go directly.\nfunction FindProxyForURL(url, host) {{\n{body}}}\n", env!("CARGO_PKG_VERSION"))
 }
 
 #[cfg(test)]

@@ -30,13 +30,7 @@ fn detect() -> &'static str {
     }
     #[cfg(target_os = "macos")]
     {
-        let read = |key: &str| {
-            std::process::Command::new("/usr/bin/defaults")
-                .args(["read", "-g", key])
-                .output()
-                .map(|o| String::from_utf8_lossy(&o.stdout).to_ascii_lowercase())
-                .unwrap_or_default()
-        };
+        let read = |key: &str| std::process::Command::new("/usr/bin/defaults").args(["read", "-g", key]).output().map(|o| String::from_utf8_lossy(&o.stdout).to_ascii_lowercase()).unwrap_or_default();
         let languages = read("AppleLanguages");
         let first = languages.split(['"', ',', '(', ')', '\n']).map(str::trim).find(|s| !s.is_empty()).unwrap_or_default().to_string();
         if read("AppleLocale").trim().ends_with("_tr") {
