@@ -481,6 +481,18 @@ const es: Record<string, string> = {
   "For those there’s an optional external provider: Cloudflare WARP (installed separately, not part of TRustDPI). No account is needed; TRustDPI works fully without it.": "Para eso hay un proveedor externo opcional: Cloudflare WARP (se instala aparte, no es parte de TRustDPI). No hace falta cuenta; TRustDPI funciona por completo sin él.",
   "Standard (driverless): every site": "Estándar (sin controladores): todos los sitios",
   "Custom: only the sites I choose": "Personalizado: solo los sitios que elija",
+  "unknown": "desconocido",
+  "Speed test (optional)": "Prueba de velocidad (opcional)",
+  "The same small file (500 kB) is downloaded five times each from Cloudflare’s speed test server: directly and through TRustDPI. About 5 MB in all. It runs only when you start it.": "El mismo archivo pequeño (500 kB) se descarga cinco veces por ruta desde el servidor de pruebas de velocidad de Cloudflare: directamente y a través de TRustDPI. Unos 5 MB en total. Solo se ejecuta cuando lo inicias.",
+  "Speed test result": "Resultado de la prueba de velocidad",
+  "Route": "Ruta",
+  "Succeeded": "Correctas",
+  "Setup (median)": "Establecimiento (mediana)",
+  "Setup (p95)": "Establecimiento (p95)",
+  "Speed (median)": "Velocidad (mediana)",
+  "{n} samples per route · {mb} MB used · {server}": "{n} muestras por ruta · {mb} MB usados · {server}",
+  "stopped": "detenida",
+  "Setup: connection, TLS and time to the first byte. The test server isn’t blocked: this shows TRustDPI’s own cost, not how much faster a blocked site gets. The routes look the name up differently (TRustDPI over DoH).": "Establecimiento: conexión, TLS y tiempo hasta el primer byte. El servidor de prueba no está bloqueado: muestra el coste propio de TRustDPI, no cuánto más rápido va un sitio bloqueado. Las rutas resuelven el nombre de forma distinta (TRustDPI por DoH).",
 };
 
 export default es;

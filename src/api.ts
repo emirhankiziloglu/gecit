@@ -134,6 +134,29 @@ export interface NetworkProfile {
   seen_at: number;
 }
 
+/** One route's numbers in the speed test. */
+export interface BenchRoute {
+  ok: number;
+  failed: number;
+  setup_median_ms: number | null;
+  setup_p95_ms: number | null;
+  throughput_median_kbps: number | null;
+  bytes: number;
+  errors: string[];
+}
+
+/** The optional speed test: the same download directly and through TRustDPI. */
+export interface Bench {
+  server: string;
+  bytes_per_download: number;
+  samples: number;
+  direct: BenchRoute;
+  trustdpi: BenchRoute;
+  bytes_used: number;
+  cancelled: boolean;
+  limitations: string[];
+}
+
 /** What a settings import did. */
 export interface ImportReport {
   applied: string[];
@@ -219,6 +242,8 @@ export const api = {
   doctor: () => call<Doctor>('doctor'),
   exportDoctor: (json: string) => call<string>('export_doctor', { json }),
   exportSettings: () => call<string>('export_settings'),
+  bench: () => call<Bench>('bench'),
+  cancelBench: () => call<void>('cancel_bench'),
   importSettings: (json: string) => call<ImportReport>('import_settings', { json }),
   diagnostics: () => call<string>('diagnostics'),
   measureDns: () => call<void>('measure_dns'),
@@ -400,6 +425,20 @@ async function mock<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
         apps,
         warp: false,
         report: (await mock<string>('diagnostics')) as string,
+      } as T;
+    }
+    case 'bench': {
+      await new Promise((r) => window.setTimeout(r, 2500));
+      const route = (setup: number, kbps: number) => ({ ok: 5, failed: 0, setup_median_ms: setup, setup_p95_ms: setup + 40, throughput_median_kbps: kbps, bytes: 2_500_000, errors: [] });
+      return {
+        server: 'https://speed.cloudflare.com/__down',
+        bytes_per_download: 500_000,
+        samples: 5,
+        direct: route(92, 6100),
+        trustdpi: route(104, 5900),
+        bytes_used: 5_000_000,
+        cancelled: false,
+        limitations: ['one test server (Cloudflare), which isn’t blocked'],
       } as T;
     }
     case 'export_settings':

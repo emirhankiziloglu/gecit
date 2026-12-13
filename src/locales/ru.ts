@@ -481,6 +481,18 @@ const ru: Record<string, string> = {
   "For those there’s an optional external provider: Cloudflare WARP (installed separately, not part of TRustDPI). No account is needed; TRustDPI works fully without it.": "Для этого есть необязательный внешний провайдер: Cloudflare WARP (устанавливается отдельно, не входит в TRustDPI). Аккаунт не нужен; TRustDPI полностью работает и без него.",
   "Standard (driverless): every site": "Стандартный (без драйверов): все сайты",
   "Custom: only the sites I choose": "Особый: только выбранные сайты",
+  "unknown": "неизвестно",
+  "Speed test (optional)": "Тест скорости (необязательный)",
+  "The same small file (500 kB) is downloaded five times each from Cloudflare’s speed test server: directly and through TRustDPI. About 5 MB in all. It runs only when you start it.": "Один и тот же небольшой файл (500 кБ) скачивается по пять раз с сервера теста скорости Cloudflare: напрямую и через TRustDPI. Всего около 5 МБ. Запускается только вами.",
+  "Speed test result": "Результат теста скорости",
+  "Route": "Путь",
+  "Succeeded": "Успешно",
+  "Setup (median)": "Установка (медиана)",
+  "Setup (p95)": "Установка (p95)",
+  "Speed (median)": "Скорость (медиана)",
+  "{n} samples per route · {mb} MB used · {server}": "{n} замеров на путь · использовано {mb} МБ · {server}",
+  "stopped": "остановлено",
+  "Setup: connection, TLS and time to the first byte. The test server isn’t blocked: this shows TRustDPI’s own cost, not how much faster a blocked site gets. The routes look the name up differently (TRustDPI over DoH).": "Установка: соединение, TLS и время до первого байта. Тестовый сервер не заблокирован: это показывает собственные издержки TRustDPI, а не насколько быстрее станет заблокированный сайт. Пути по-разному определяют имя (TRustDPI через DoH).",
 };
 
 export default ru;

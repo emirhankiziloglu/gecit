@@ -3,6 +3,7 @@
 //! Turkey's DPI, from one small program with no services, drivers or
 //! administrator rights. See README.md.
 
+mod bench;
 mod config;
 mod diag;
 mod doctor;
@@ -29,6 +30,8 @@ USAGE:
   gecit --warp on|off|status  connect or disconnect Cloudflare WARP (the installed client)
   gecit --update              download and install the latest version, if it's newer
   gecit --dns [URL]           measure the DoH resolvers (or one HTTPS resolver address) on this network
+  gecit --bench               an optional speed test: 5 small downloads (500 kB) from Cloudflare's
+                              speed test, directly and through TRustDPI (which must be running)
   gecit --why SITE            where SITE's traffic goes as set, and which rule decides it
   gecit --report [--json]     a diagnostic report (--json: the doctor's steps, conflicts and programs too) to paste when asking for help (no sites, no IP)
 
@@ -53,7 +56,7 @@ fn main() {
         return;
     }
 
-    if has("--help") || has("-h") || has("--check") || has("--serve") || has("--restore-proxy") || has("--warp") || has("--update") || has("--report") || has("--dns") || has("--why") {
+    if has("--help") || has("-h") || has("--check") || has("--serve") || has("--restore-proxy") || has("--warp") || has("--update") || has("--report") || has("--dns") || has("--why") || has("--bench") {
         attach_console();
         init_log(true);
         if has("--help") || has("-h") {
@@ -83,6 +86,11 @@ fn main() {
                 println!("WARP: {}{}", status.state, status.reason.map(|r| format!(" ({r})")).unwrap_or_default());
             } else {
                 println!("Cloudflare WARP isn't installed: https://one.one.one.one/");
+            }
+        } else if has("--bench") {
+            match bench::run(config::Config::load().port) {
+                Ok(b) => println!("{}", serde_json::to_string_pretty(&b).unwrap_or_default()),
+                Err(e) => eprintln!("speed test: {e}"),
             }
         } else if has("--why") {
             why(value("--why").unwrap_or_default());

@@ -9,6 +9,7 @@ import { PageHeader, Section, SettingRow, SwitchRow } from '../kit';
 import MethodSection from './Method';
 import DnsSection from './DnsSection';
 import NetworksSection from './NetworksSection';
+import BenchRow from './BenchRow';
 import DiagnosticsDialog from '../DiagnosticsDialog';
 
 const REPO = 'https://github.com/emirhankiziloglu/gecit';
@@ -283,6 +284,7 @@ export default function Settings({ state, refresh }: PageProps) {
               </Button>
             }
           />
+          <BenchRow state={state} />
           <SettingRow
             title={t('Kayıtlar', 'Logs')}
             description={t('TRustDPI’ın kayıt dosyası ve ayarları. Bir sorun bildirirken bunları da eklersen işimize yarar.', 'TRustDPI’s log file and settings. Attach them when you report a problem.')}

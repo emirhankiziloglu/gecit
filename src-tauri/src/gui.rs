@@ -125,6 +125,20 @@ fn import_settings(app: AppHandle, core: CoreState<'_>, json: String) -> Result<
 }
 
 #[tauri::command]
+async fn bench(core: CoreState<'_>) -> Result<crate::bench::Bench, String> {
+    let port = core.cfg.lock().unwrap().port;
+    if !core.running() {
+        return Err("TRustDPI isn't running".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || crate::bench::run(port)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn cancel_bench() {
+    crate::bench::CANCEL.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+#[tauri::command]
 fn app_coverage(core: CoreState<'_>) -> Vec<crate::engine::policy::AppCoverage> {
     core.app_coverage()
 }
@@ -349,6 +363,8 @@ pub fn run(minimized: bool) {
             doctor,
             export_doctor,
             export_settings,
+            bench,
+            cancel_bench,
             import_settings,
             diagnostics,
             measure_dns,
