@@ -212,7 +212,7 @@ export function Logo({ size = 32 }: { size?: number }) {
 /** The wordmark: "Rust" in the brand colour, T and DPI in the text colour. */
 export function Wordmark({ size = 17 }: { size?: number }) {
   return (
-    <Typography component="span" sx={{ fontWeight: 800, fontSize: size, letterSpacing: '-0.01em', lineHeight: 1.1 }}>
+    <Typography component="span" sx={{ display: 'block', fontWeight: 800, fontSize: size, letterSpacing: '-0.01em', lineHeight: 1.1 }}>
       T
       <Box component="span" sx={{ color: 'brand.main' }}>
         Rust

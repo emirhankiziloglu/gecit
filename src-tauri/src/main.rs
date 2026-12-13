@@ -27,6 +27,7 @@ USAGE:
   gecit --warp on|off|status  connect or disconnect Cloudflare WARP (the installed client)
   gecit --update              download and install the latest version, if it's newer
   gecit --dns [URL]           measure the DoH resolvers (or one HTTPS resolver address) on this network
+  gecit --why SITE            where SITE's traffic goes as set, and which rule decides it
   gecit --report              a diagnostic report to paste when asking for help (no sites, no IP)
 
 STRATEGIES: tlsrec-sni (default), tlsrec-sni-one-segment, tlsrec-multi, tcp-sni, none
@@ -50,7 +51,7 @@ fn main() {
         return;
     }
 
-    if has("--help") || has("-h") || has("--check") || has("--serve") || has("--restore-proxy") || has("--warp") || has("--update") || has("--report") || has("--dns") {
+    if has("--help") || has("-h") || has("--check") || has("--serve") || has("--restore-proxy") || has("--warp") || has("--update") || has("--report") || has("--dns") || has("--why") {
         attach_console();
         init_log(true);
         if has("--help") || has("-h") {
@@ -81,6 +82,8 @@ fn main() {
             } else {
                 println!("Cloudflare WARP isn't installed: https://one.one.one.one/");
             }
+        } else if has("--why") {
+            why(value("--why").unwrap_or_default());
         } else if has("--dns") {
             dns_lab(value("--dns").filter(|v| !v.starts_with("--")));
         } else if has("--report") {
@@ -146,6 +149,36 @@ fn main() {
 /// `--dns`: the DNS Health Lab from the console. The configured resolvers
 /// (or `url` alone) asked for the test names; per resolver the median, p95
 /// and failures. Nothing is saved.
+/// `--why`: the route for one site, with the settings as saved.
+fn why(site: String) {
+    let cfg = config::Config::load();
+    let live = engine::Live { port: cfg.port, strategy: cfg.strategy, domains: cfg.domains, excluded: cfg.excluded, https_upgrade: cfg.https_upgrade, route_all: cfg.route_all, gaming_safe: cfg.gaming_safe };
+    match service::explain(&live, &site) {
+        Ok(r) => {
+            let via = match r.via {
+                engine::policy::Via::Trustdpi => "through TRustDPI",
+                engine::policy::Via::Direct => "directly (TRustDPI isn't involved)",
+                engine::policy::Via::Blocked => "nowhere: refused",
+            };
+            let because = match r.rule {
+                engine::policy::Rule::Local => "it's a local name or address".to_string(),
+                engine::policy::Rule::HostsBlocked => "the hosts file blocks it (0.0.0.0)".to_string(),
+                engine::policy::Rule::GamingSafe => format!("Gaming Safe Mode is on and it's a game service ({})", r.matched.unwrap_or_default()),
+                engine::policy::Rule::Exception => format!("it's an exception ({})", r.matched.unwrap_or_default()),
+                engine::policy::Rule::AllSites => "every site goes through TRustDPI".to_string(),
+                engine::policy::Rule::Listed => format!("it's on the list ({})", r.matched.unwrap_or_default()),
+                engine::policy::Rule::HttpUpgrade => "it's an http:// address and HTTPS upgrade is on".to_string(),
+                engine::policy::Rule::NotListed => "it isn't on the list".to_string(),
+            };
+            println!("{}: {via}, because {because}.", r.host);
+            if !cfg.system_proxy {
+                println!("(The system proxy setting is off: programs that follow it connect directly anyway.)");
+            }
+        }
+        Err(e) => eprintln!("{e}"),
+    }
+}
+
 fn dns_lab(url: Option<String>) {
     use engine::resolvers;
     let cfg = config::Config::load();
@@ -260,7 +293,7 @@ fn check(hosts: Vec<String>) {
 fn serve(port: u16, strategy: Strategy) {
     let cfg = config::Config::load();
     engine::doh::ENABLED.store(cfg.doh, std::sync::atomic::Ordering::Relaxed);
-    let live = Arc::new(RwLock::new(engine::Live { port, strategy, domains: cfg.domains, excluded: cfg.excluded, https_upgrade: cfg.https_upgrade, route_all: cfg.route_all }));
+    let live = Arc::new(RwLock::new(engine::Live { port, strategy, domains: cfg.domains, excluded: cfg.excluded, https_upgrade: cfg.https_upgrade, route_all: cfg.route_all, gaming_safe: cfg.gaming_safe }));
     match engine::Engine::start(port, live, Arc::new(engine::Stats::default())) {
         Ok(e) => {
             println!("TRustDPI {}: SOCKS5 and HTTP proxy on {} ({}). Ctrl+C stops it.", env!("CARGO_PKG_VERSION"), e.addr, strategy.label());

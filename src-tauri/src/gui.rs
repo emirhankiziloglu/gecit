@@ -97,6 +97,16 @@ async fn set_warp(app: AppHandle, core: CoreState<'_>, on: bool) -> Result<crate
 }
 
 #[tauri::command]
+fn explain_route(core: CoreState<'_>, site: String) -> Result<crate::engine::policy::Route, String> {
+    core.explain_route(&site)
+}
+
+#[tauri::command]
+fn app_coverage(core: CoreState<'_>) -> Vec<crate::engine::policy::AppCoverage> {
+    core.app_coverage()
+}
+
+#[tauri::command]
 async fn test_site(core: CoreState<'_>, site: String) -> Result<crate::service::SiteTest, String> {
     let core = core.inner().clone();
     tauri::async_runtime::spawn_blocking(move || core.test_site(&site)).await.map_err(|e| e.to_string())?
@@ -311,6 +321,8 @@ pub fn run(minimized: bool) {
             check_update,
             install_update,
             test_site,
+            explain_route,
+            app_coverage,
             diagnostics,
             measure_dns,
             cancel_dns_measure,

@@ -2,7 +2,7 @@ import AppsRounded from '@mui/icons-material/AppsRounded';
 import PublicRounded from '@mui/icons-material/PublicRounded';
 import SettingsRounded from '@mui/icons-material/SettingsRounded';
 import SpaceDashboardRounded from '@mui/icons-material/SpaceDashboardRounded';
-import { Alert, Box, CircularProgress, Link, List, ListItemButton, Snackbar, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, CircularProgress, Link, List, ListItemButton, Snackbar, Stack, Typography } from '@mui/material';
 import { useColorScheme } from '@mui/material/styles';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, AUTHOR_URL, inTauri, useGecit, type GecitState } from './api';
@@ -24,7 +24,8 @@ export interface PageProps {
   go: (p: Page) => void;
 }
 
-type Notify = (message: string, tone?: 'info' | 'error') => void;
+/** A message; with `undo`, the message offers to take the change back. */
+type Notify = (message: string, tone?: 'info' | 'error', undo?: () => void | Promise<void>) => void;
 const NotifyContext = createContext<Notify>(() => {});
 export const useNotify = () => useContext(NotifyContext);
 
@@ -45,7 +46,7 @@ function Sidebar({ page, go, state }: { page: Page; go: (p: Page) => void; state
         <Logo size={34} />
         <Box>
           <Wordmark />
-          <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+          <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', lineHeight: 1.3, mt: 0.25 }}>
             {t('Açık kaynak, uyarlanabilir DPI aşımı', 'Open-source adaptive DPI bypass')}
           </Typography>
         </Box>
@@ -109,9 +110,9 @@ export default function App() {
   useEffect(() => {
     mainRef.current?.scrollTo({ top: 0 });
   }, [page]);
-  const [toast, setToast] = useState<{ message: string; tone: 'info' | 'error'; key: number } | null>(null);
+  const [toast, setToast] = useState<{ message: string; tone: 'info' | 'error'; key: number; undo?: () => void | Promise<void> } | null>(null);
   const { setMode, mode, systemMode } = useColorScheme();
-  const notify = useCallback<Notify>((message, tone = 'info') => setToast({ message, tone, key: Date.now() }), []);
+  const notify = useCallback<Notify>((message, tone = 'info', undo) => setToast({ message, tone, key: Date.now(), undo }), []);
 
   // The theme the setting asks for, in the page.
   const themeSetting = state?.theme;
@@ -168,7 +169,7 @@ export default function App() {
         <Snackbar
           key={toast?.key}
           open={!!toast}
-          autoHideDuration={toast?.tone === 'error' ? 8000 : 3500}
+          autoHideDuration={toast?.tone === 'error' ? 8000 : toast?.undo ? 7000 : 3500}
           onClose={(_, reason) => reason !== 'clickaway' && setToast(null)}
           anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
         >
@@ -177,7 +178,27 @@ export default function App() {
               {toast.message}
             </Alert>
           ) : (
-            <Alert icon={false} onClose={() => setToast(null)} sx={{ bgcolor: 'primary.main', color: 'primary.contrastText' }}>
+            <Alert
+              icon={false}
+              onClose={() => setToast(null)}
+              action={
+                toast?.undo ? (
+                  <Button
+                    color="inherit"
+                    size="small"
+                    onClick={() => {
+                      const undo = toast.undo;
+                      setToast(null);
+                      void undo?.();
+                    }}
+                    sx={{ fontWeight: 700 }}
+                  >
+                    {({ tr: 'Geri al', ru: 'Отменить', es: 'Deshacer' } as Record<string, string>)[state.language] ?? 'Undo'}
+                  </Button>
+                ) : undefined
+              }
+              sx={{ bgcolor: 'primary.main', color: 'primary.contrastText' }}
+            >
               {toast?.message}
             </Alert>
           )}

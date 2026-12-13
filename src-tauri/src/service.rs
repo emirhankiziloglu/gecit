@@ -4,7 +4,7 @@
 use crate::config::Config;
 use crate::engine::desync::Strategy;
 use crate::engine::probe::{Outcome, Report};
-use crate::engine::{doh, normalize_domain, Engine, Live, Stats};
+use crate::engine::{doh, normalize_domain, policy, Engine, Live, Stats};
 use crate::system;
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -53,6 +53,7 @@ pub struct State {
     doh: bool,
     https_upgrade: bool,
     route_all: bool,
+    gaming_safe: bool,
     autostart: bool,
     close_to_tray: bool,
     auto_update: bool,
@@ -120,6 +121,8 @@ pub struct SiteTest {
     /// Whether this site goes through TRustDPI as things are set.
     routed: bool,
     excluded: bool,
+    /// Where it goes, and the rule that decides it.
+    route: policy::Route,
 }
 
 #[derive(Serialize)]
@@ -220,7 +223,15 @@ impl Core {
         doh::ENABLED.store(cfg.doh, Ordering::Relaxed);
         crate::engine::resolvers::set_active(&cfg.dns_resolvers);
         crate::engine::resolvers::SYSTEM_FALLBACK.store(cfg.dns_system_fallback, Ordering::Relaxed);
-        let live = Arc::new(RwLock::new(Live { port: cfg.port, strategy: cfg.strategy, domains: cfg.domains.clone(), excluded: cfg.excluded.clone(), https_upgrade: cfg.https_upgrade, route_all: cfg.route_all }));
+        let live = Arc::new(RwLock::new(Live {
+            port: cfg.port,
+            strategy: cfg.strategy,
+            domains: cfg.domains.clone(),
+            excluded: cfg.excluded.clone(),
+            https_upgrade: cfg.https_upgrade,
+            route_all: cfg.route_all,
+            gaming_safe: cfg.gaming_safe,
+        }));
         Arc::new(Core {
             cfg: Mutex::new(cfg),
             live,
@@ -264,6 +275,7 @@ impl Core {
             doh: cfg.doh,
             https_upgrade: cfg.https_upgrade,
             route_all: cfg.route_all,
+            gaming_safe: cfg.gaming_safe,
             autostart: system::autostart(),
             close_to_tray: cfg.close_to_tray,
             auto_update: cfg.auto_update,
@@ -587,6 +599,17 @@ impl Core {
                 }
                 return Ok(());
             }
+            "gaming_safe" => {
+                let on = as_bool()?;
+                self.live.write().unwrap().gaming_safe = on;
+                self.cfg.lock().unwrap().gaming_safe = on;
+                let _ = self.cfg.lock().unwrap().save();
+                // A new PAC address, so browsers fetch the new rules.
+                if self.proxy_on.load(Ordering::Relaxed) {
+                    self.apply_system_proxy(true)?;
+                }
+                return Ok(());
+            }
             "https_upgrade" => {
                 let on = as_bool()?;
                 self.live.write().unwrap().https_upgrade = on;
@@ -766,10 +789,12 @@ impl Core {
             })
             .collect();
         works.sort_by_key(|(_, ms)| *ms);
-        let (current, routed, excluded) = {
+        let (current, route) = {
             let l = self.live.read().unwrap();
-            (l.strategy, !l.excluded(&host) && (l.route_all || l.listed(&host)), l.excluded(&host))
+            (l.strategy, policy::route(&l, &host, false, doh::hosts_blocked(&host)))
         };
+        let routed = route.via == policy::Via::Trustdpi;
+        let excluded = matches!(route.rule, policy::Rule::Exception | policy::Rule::GamingSafe);
         Ok(SiteTest {
             resolved: report.unresolved.is_empty(),
             direct: match outcome(Strategy::None) {
@@ -781,9 +806,40 @@ impl Core {
             works,
             routed,
             excluded,
+            route,
             host,
         })
     }
+
+    /// Where `site` goes as things are set, and why ("Why this route?").
+    /// Instant: nothing is tried.
+    pub fn explain_route(&self, site: &str) -> Result<policy::Route, String> {
+        let l = self.live.read().unwrap();
+        explain(&l, site)
+    }
+
+    /// The programs people ask about: running or not, whether they follow
+    /// the system proxy setting, UDP, and where their web traffic goes.
+    pub fn app_coverage(&self) -> Vec<policy::AppCoverage> {
+        let running = running_exes();
+        let l = self.live.read().unwrap();
+        policy::coverage(&l, &running)
+    }
+}
+
+/// [`policy::route`] for what someone typed: a site, an address, a local name.
+pub fn explain(live: &Live, site: &str) -> Result<policy::Route, String> {
+    let trimmed = site.trim();
+    let http = trimmed.to_ascii_lowercase().starts_with("http://");
+    let host = normalize_domain(trimmed)
+        .or_else(|| {
+            // A plain local name or an address, which normalize_domain refuses.
+            let bare = trimmed.trim_start_matches("http://").trim_start_matches("https://").split(['/', ':']).next().unwrap_or("").to_ascii_lowercase();
+            (!bare.is_empty() && bare.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')).then_some(bare)
+        })
+        .ok_or("not a site address")?;
+    let blocked = doh::hosts_blocked(&host);
+    Ok(policy::route(live, &host, http, blocked))
 }
 
 /// The names of running programs (for Discord's "running" badge).

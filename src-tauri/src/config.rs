@@ -63,6 +63,8 @@ pub struct Config {
     pub dns_resolvers: Vec<String>,
     /// With DoH out, fall back to the system's (unencrypted) DNS.
     pub dns_system_fallback: bool,
+    /// Gaming Safe Mode: game launchers' and services' sites go directly.
+    pub gaming_safe: bool,
     /// Windows' proxy setting before TRustDPI changed it (put back on exit).
     pub previous_proxy: Option<ProxySetting>,
 }
@@ -86,6 +88,7 @@ impl Default for Config {
             restart_discord_at_start: true,
             dns_resolvers: Vec::new(),
             dns_system_fallback: true,
+            gaming_safe: false,
             previous_proxy: None,
         }
     }
@@ -145,6 +148,7 @@ impl Config {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         self.domains.hash(&mut h);
         self.excluded.hash(&mut h);
+        self.gaming_safe.hash(&mut h);
         self.https_upgrade.hash(&mut h);
         self.route_all.hash(&mut h);
         format!("http://127.0.0.1:{}/gecit.pac?v={:x}", self.port, h.finish() & 0xffff_ffff)

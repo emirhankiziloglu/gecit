@@ -5,6 +5,7 @@
 
 pub mod desync;
 pub mod doh;
+pub mod policy;
 pub mod probe;
 pub mod proxy;
 pub mod resolvers;
@@ -31,6 +32,8 @@ pub struct Live {
     pub https_upgrade: bool,
     /// The PAC file sends every site through TRustDPI, not only the listed ones.
     pub route_all: bool,
+    /// Gaming Safe Mode: game launchers' and services' sites go directly.
+    pub gaming_safe: bool,
 }
 
 impl Live {
@@ -41,9 +44,20 @@ impl Live {
         covered(&self.domains, host)
     }
 
-    /// Whether `host` is one of the excluded sites (or a subdomain of one).
+    /// Whether `host` goes directly by the user's choice: an exception, or a
+    /// game service while Gaming Safe Mode is on.
     pub fn excluded(&self, host: &str) -> bool {
-        covered(&self.excluded, host)
+        covered(&self.excluded, host) || (self.gaming_safe && policy::GAMING_DOMAINS.iter().any(|d| covered(&[d.to_string()], host)))
+    }
+
+    /// Everything the PAC file sends directly by name (exceptions, and the
+    /// game services in Gaming Safe Mode).
+    pub fn direct_list(&self) -> Vec<String> {
+        let mut list = self.excluded.clone();
+        if self.gaming_safe {
+            list.extend(policy::GAMING_DOMAINS.iter().map(|d| d.to_string()).filter(|d| !self.excluded.contains(d)));
+        }
+        list
     }
 }
 

@@ -12,16 +12,95 @@ import {
   DialogTitle,
   IconButton,
   Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
   Tooltip,
   Typography,
 } from '@mui/material';
 import { useCallback, useEffect, useState } from 'react';
-import { api, type DiscordInstall } from '../api';
+import { api, type AppCoverage, type DiscordInstall, type GecitState } from '../api';
 import type { PageProps } from '../App';
 import { useNotify } from '../App';
 import { formatAgo, useLang, useT } from '../i18n';
 import { IconBox, PageHeader, Section, StatusBadge } from '../kit';
+import { routeReason, routeVia } from '../route';
 import WarpCard from '../WarpCard';
+
+/** What TRustDPI can do for each program people ask about: honestly, by name
+ * (TRustDPI decides by site, never by program) and without UDP. */
+function Coverage({ state }: { state: GecitState }) {
+  const t = useT();
+  const [apps, setApps] = useState<AppCoverage[] | null>(null);
+  const key = [state.route_all, state.gaming_safe, state.excluded.join(), state.domains.join()].join('|');
+  useEffect(() => {
+    let live = true;
+    api
+      .appCoverage()
+      .then((a) => live && setApps(a))
+      .catch(() => live && setApps([]));
+    return () => {
+      live = false;
+    };
+  }, [key]);
+
+  const follows = (a: AppCoverage) =>
+    a.follows === 'yes'
+      ? t('Evet', 'Yes')
+      : a.follows === 'at_start'
+        ? t('Açılışta okur', 'Read at start')
+        : t('Kısmen (başlatıcının sayfaları)', 'Partly (the launcher’s pages)');
+
+  return (
+    <Section
+      title={t('Hangi program ne kadar kapsanıyor?', 'How much of each program is covered?')}
+      description={t(
+        'TRustDPI program bazında değil, site adına göre karar verir: sistem proxy ayarına uyan programların web trafiği aşağıdaki kurallarla gider. Sesli sohbet ve oyun trafiği (UDP) hiçbir zaman TRustDPI’dan geçmez.',
+        'TRustDPI decides by site name, not by program: the web traffic of programs that follow the system proxy setting goes by the rules below. Voice and game traffic (UDP) never goes through TRustDPI.',
+      )}
+    >
+      {apps === null ? (
+        <CircularProgress size={22} />
+      ) : (
+        <Box sx={{ border: '1px solid', borderColor: 'line.main', borderRadius: '12px', overflow: 'auto' }}>
+          <Table size="small" aria-label={t('Program kapsamı', 'Program coverage')}>
+            <TableHead>
+              <TableRow>
+                <TableCell>{t('Program', 'Program')}</TableCell>
+                <TableCell>{t('Sistem ayarına uyar', 'Follows the system setting')}</TableCell>
+                <TableCell>{t('Web trafiği', 'Web traffic')}</TableCell>
+                <TableCell>{t('Ses / oyun (UDP)', 'Voice / game (UDP)')}</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {apps.map((a) => (
+                <TableRow key={a.id}>
+                  <TableCell>
+                    <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
+                      <Typography sx={{ fontWeight: 600, fontSize: 14 }}>{a.name}</Typography>
+                      {a.running && <StatusBadge status="success">{t('Açık', 'Running')}</StatusBadge>}
+                    </Stack>
+                  </TableCell>
+                  <TableCell sx={{ color: 'text.secondary' }}>{follows(a)}</TableCell>
+                  <TableCell>
+                    <Tooltip title={`${a.route.host}: ${routeReason(a.route, t)}`}>
+                      <span>
+                        <StatusBadge status={a.route.via === 'trustdpi' ? 'info' : 'neutral'}>{routeVia(a.route, t)}</StatusBadge>
+                      </span>
+                    </Tooltip>
+                  </TableCell>
+                  <TableCell sx={{ color: 'text.secondary' }}>{a.udp ? t('TRustDPI’dan geçmez', 'Not through TRustDPI') : '—'}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Box>
+      )}
+    </Section>
+  );
+}
 
 function CopyRow({ label, value, last }: { label: string; value: string; last?: boolean }) {
   const t = useT();
@@ -175,6 +254,8 @@ export default function Apps({ state, go }: PageProps) {
             {t('Sistem proxy ayarı kapalı: tarayıcılar ve Discord TRustDPI’ı kullanmıyor.', 'The system proxy setting is off: browsers and Discord aren’t using TRustDPI.')}
           </Alert>
         )}
+
+        <Coverage state={state} />
 
         <WarpCard />
 

@@ -18,6 +18,7 @@ import { api, type GecitState, type SiteTest } from '../api';
 import type { PageProps } from '../App';
 import { useNotify } from '../App';
 import { strategyText, useLang, useT } from '../i18n';
+import { routeReason, routeVia } from '../route';
 import { PageHeader, Section, StatusBadge, SwitchRow, type Status } from '../kit';
 
 const GROUPS: { id: string; name: string; tr: string; en: string; domains: string[] }[] = [
@@ -43,25 +44,32 @@ export default function Sites({ state, refresh, go }: PageProps) {
   const t = useT();
   const notify = useNotify();
 
-  const save = async (key: 'domains' | 'excluded', list: string[], message: string) => {
+  /** Saves a route setting; the message offers to put the old value back. */
+  const change = async (key: string, value: unknown, before: unknown, message: string) => {
     try {
-      await api.set(key, list);
-      notify(message);
+      await api.set(key, value);
+      notify(message, 'info', async () => {
+        try {
+          await api.set(key, before);
+          notify(t('Geri alındı', 'Undone'));
+        } catch (e) {
+          notify(String(e), 'error');
+        }
+        await refresh();
+      });
     } catch (e) {
       notify(String(e), 'error');
     }
     await refresh();
   };
 
-  const setMode = async (all: boolean) => {
-    try {
-      await api.set('route_all', all);
-      notify(all ? t('Artık her site TRustDPI’dan geçiyor', 'Every site now goes through TRustDPI') : t('Artık yalnızca listedeki siteler TRustDPI’dan geçiyor', 'Only the sites on the list go through TRustDPI now'));
-    } catch (e) {
-      notify(String(e), 'error');
-    }
-    await refresh();
-  };
+  const save = (key: 'domains' | 'excluded', list: string[], message: string) => change(key, list, state[key], message);
+
+  const setMode = (all: boolean) =>
+    change('route_all', all, state.route_all, all ? t('Artık her site TRustDPI’dan geçiyor', 'Every site now goes through TRustDPI') : t('Artık yalnızca listedeki siteler TRustDPI’dan geçiyor', 'Only the sites on the list go through TRustDPI now'));
+
+  const setGaming = (on: boolean) =>
+    change('gaming_safe', on, state.gaming_safe, on ? t('Oyun servisleri artık doğrudan bağlanıyor', 'Game services now connect directly') : t('Oyun servisleri artık diğer siteler gibi', 'Game services are now like any other site'));
 
   return (
     <>
@@ -125,6 +133,22 @@ export default function Sites({ state, refresh, go }: PageProps) {
             })}
           </Box>
         </Card>
+
+        <Section
+          title={t('Oyun güvenli modu', 'Gaming Safe Mode')}
+          description={t(
+            'Oyun başlatıcılarının ve servislerinin siteleri (Steam, Epic, Riot, Battle.net, EA, Ubisoft, Xbox, PlayStation, Minecraft…) engelli değildir ve bazıları proxy arkasında sorun çıkarır. Açıkken bunlar TRustDPI’a hiç uğramaz. Oyun trafiğinin kendisi (UDP) zaten TRustDPI’dan geçmez. Roblox engelli olduğu için bu listede yok.',
+            'Game launchers’ and services’ sites (Steam, Epic, Riot, Battle.net, EA, Ubisoft, Xbox, PlayStation, Minecraft…) aren’t blocked, and some misbehave behind a proxy. When on, they never go near TRustDPI. Game traffic itself (UDP) never goes through TRustDPI anyway. Roblox isn’t in this list, since it’s blocked.',
+          )}
+        >
+          <SwitchRow
+            title={t('Oyun servislerini doğrudan bağla', 'Connect game services directly')}
+            description={!state.route_all ? t('Yalnızca seçtiğin siteler TRustDPI’dan geçtiği için şu an bir şey değiştirmez (bir oyun sitesini listene eklemediysen).', 'Only your chosen sites go through TRustDPI, so this changes nothing now (unless you listed a game site).') : undefined}
+            checked={state.gaming_safe}
+            onChange={setGaming}
+            last
+          />
+        </Section>
 
         {state.route_all ? (
           <DomainList
@@ -242,6 +266,12 @@ function SiteTester({
           </Button>
         ),
       };
+    } else if (result.route.rule === 'gaming_safe') {
+      verdict = {
+        status: 'pending',
+        title: t('Engelli; TRustDPI açabilir ama Oyun güvenli modu bunu doğrudan bağlıyor', 'Blocked; TRustDPI can open it, but Gaming Safe Mode sends it directly'),
+        text: way,
+      };
     } else if (result.excluded) {
       // The one rule that covers it (the most specific), shown by name: a
       // rule for the parent domain covers all its other subdomains too.
@@ -337,6 +367,12 @@ function SiteTester({
                     {verdict.text}
                   </Typography>
                 )}
+                <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.75 }}>
+                  <Box component="span" sx={{ fontWeight: 600, color: 'text.primary' }}>
+                    {t('Neden bu yol?', 'Why this route?')}
+                  </Box>{' '}
+                  {routeVia(result.route, t)}: {routeReason(result.route, t)}.
+                </Typography>
               </Box>
               {verdict.action}
             </Stack>

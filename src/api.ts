@@ -61,6 +61,7 @@ export interface GecitState {
   doh: boolean;
   https_upgrade: boolean;
   route_all: boolean;
+  gaming_safe: boolean;
   autostart: boolean;
   close_to_tray: boolean;
   auto_update: boolean;
@@ -98,6 +99,27 @@ export interface Warp {
   reason: string | null;
 }
 
+/** Where a site's traffic goes as things are set, and the rule that decides it. */
+export interface Route {
+  host: string;
+  via: 'trustdpi' | 'direct' | 'blocked';
+  rule: 'local' | 'hosts_blocked' | 'gaming_safe' | 'exception' | 'all_sites' | 'listed' | 'http_upgrade' | 'not_listed';
+  /** The list entry that matched. */
+  matched: string | null;
+}
+
+/** A program, and what TRustDPI can honestly do for it. */
+export interface AppCoverage {
+  id: string;
+  name: string;
+  running: boolean;
+  follows: 'yes' | 'at_start' | 'partly';
+  /** Uses UDP (voice, game traffic): never through TRustDPI. */
+  udp: boolean;
+  game: boolean;
+  route: Route;
+}
+
 /** One site tried every way ("Site açılmıyor mu?"). */
 export interface SiteTest {
   host: string;
@@ -109,6 +131,7 @@ export interface SiteTest {
   /** Goes through TRustDPI as things are set. */
   routed: boolean;
   excluded: boolean;
+  route: Route;
 }
 
 export interface DiscordInstall {
@@ -149,6 +172,8 @@ export const api = {
   checkUpdate: () => call<void>('check_update'),
   installUpdate: () => call<void>('install_update'),
   testSite: (site: string) => call<SiteTest>('test_site', { site }),
+  explainRoute: (site: string) => call<Route>('explain_route', { site }),
+  appCoverage: () => call<AppCoverage[]>('app_coverage'),
   diagnostics: () => call<string>('diagnostics'),
   measureDns: () => call<void>('measure_dns'),
   cancelDnsMeasure: () => call<void>('cancel_dns_measure'),
@@ -191,6 +216,7 @@ const mockState: GecitState = {
   doh: true,
   https_upgrade: true,
   route_all: true,
+  gaming_safe: false,
   autostart: false,
   close_to_tray: true,
   auto_update: true,
@@ -236,6 +262,19 @@ const mockState: GecitState = {
   },
 };
 
+function mockRoute(site: string): Route {
+  const host = site.toLowerCase().replace(/^https?:\/\//, '').split('/')[0];
+  const under = (d: string) => host === d || host.endsWith(`.${d}`);
+  const exc = mockState.excluded.find(under);
+  if (!host.includes('.')) return { host, via: 'direct', rule: 'local', matched: null };
+  if (mockState.gaming_safe && under('steampowered.com')) return { host, via: 'direct', rule: 'gaming_safe', matched: 'steampowered.com' };
+  if (exc) return { host, via: 'direct', rule: 'exception', matched: exc };
+  if (mockState.route_all) return { host, via: 'trustdpi', rule: 'all_sites', matched: null };
+  const listed = mockState.domains.find(under);
+  if (listed) return { host, via: 'trustdpi', rule: 'listed', matched: listed };
+  return { host, via: 'direct', rule: 'not_listed', matched: null };
+}
+
 async function mock<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   switch (cmd) {
     case 'get_state':
@@ -278,8 +317,18 @@ async function mock<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
         current_works: !site.includes('ip'),
         routed: !mockState.excluded.some((d) => site.endsWith(d)),
         excluded: mockState.excluded.some((d) => site.endsWith(d)),
+        route: mockRoute(site),
       } as T;
     }
+    case 'explain_route':
+      return mockRoute(String((args as { site: string }).site)) as T;
+    case 'app_coverage':
+      return [
+        { id: 'chrome', name: 'Chrome', running: true, follows: 'yes', udp: false, game: false, route: mockRoute('www.google.com') },
+        { id: 'discord', name: 'Discord', running: true, follows: 'at_start', udp: true, game: false, route: mockRoute('discord.com') },
+        { id: 'steam', name: 'Steam', running: false, follows: 'partly', udp: true, game: true, route: mockRoute('store.steampowered.com') },
+        { id: 'roblox', name: 'Roblox', running: false, follows: 'partly', udp: true, game: true, route: mockRoute('www.roblox.com') },
+      ] as T;
     case 'diagnostics':
       await new Promise((r) => window.setTimeout(r, 1200));
       return `TRustDPI 0.10.5 diagnostics · 2026-12-12 15:48 UTC+03:00
