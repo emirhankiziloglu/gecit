@@ -22,6 +22,8 @@
 
 ## P0
 
+Status before this work, then **now** (2026-12-13, branch `trustdpi-next`; see the last section for commits).
+
 | Requirement | Status before this work | Notes |
 |---|---|---|
 | P0.1 unified policy model (direct / Geçit / external provider / unsupported) | **partial** | Precedence exists implicitly (local → hosts → excluded → listed/all → retry plan) across `pac`, `Live`, `connect`; not one typed model, no "why this route" explanation, no tests of precedence as a table. |
@@ -50,3 +52,31 @@
 | P1.3 onboarding wizard, settings export/import | missing | |
 | P1.4 bounded self-test | partial | Strategy probe and site test measure handshake time; no throughput test. |
 | P2 packet-level / UDP / Linux | not started (research only) | See `docs/adr/0002-platform-capabilities.md`. |
+
+## Now (after this work)
+
+| Requirement | Now | Where | Tests / evidence |
+|---|---|---|---|
+| Rebrand (user-facing) | **implemented** | UI, locales, README, logo, icons, installer text; technical IDs kept (`docs/rebrand-migration.md`) | build; visual check |
+| P0.1 one route policy + precedence | **implemented** | `engine/policy.rs` `route`; PAC direct list from `Live::direct_list` | `policy::precedence` (21 cases), `pac_agrees_on_direct_lists` |
+| P0.1 "Why this route?" | **implemented** | site test, `explain_route` command, `gecit --why SITE` | CLI run on the real config |
+| P0.1 Gaming Safe Mode | **implemented** (domain-based, off by default) | `policy::GAMING_DOMAINS`, Sites page, wizard | `precedence`, `app_coverage` |
+| P0.1 app coverage view | **implemented** | Apps page, Doctor; UDP shown as direct / external provider (WARP) / unknown | `app_coverage`; mock UI check |
+| P0.1 undo | **implemented** | route changes (lists, all/list, Gaming Safe Mode) | mock UI check (toggle → Undo → restored) |
+| P0.1 existing connections on change | **partial** | new connections use the new rules; open ones keep theirs (not shown in the UI yet) | none |
+| P0.2 several DoH providers, custom URL, health, failover order | **implemented** | `engine/resolvers.rs`, `doh.rs`, Settings → DNS, `gecit --dns` | `addresses`, `ordering_by_health`; live run (Cloudflare 26 ms, Google 35 ms) |
+| P0.2 system-DNS fallback switch + count | **implemented** | `doh::plain_dns` | manual |
+| P0.3 diagnosis timeline | **implemented** | `doctor.rs` (port, system setting, DNS, TCP+TLS, network, end-to-end through the proxy) | live `gecit --report --json`: all OK on TTNET |
+| P0.3 conflict detection | **implemented** | leftover proxy, another proxy / policy, port taken, captive portal; fixes: put the proxy back, open the sign-in page | `proxy_places_hide_addresses`; live run |
+| P0.3 repair preview with rollback | **partial** | only "put the proxy setting back" (it was already reversible); no other automatic repair | |
+| P0.3 JSON export, redacted | **implemented** | Doctor → Save as JSON (Downloads), `--report --json` | `export_takes_only_json` |
+| P0.4 network profiles, last known good | **implemented** | `profiles.rs`, Settings → Networks | `ids_say_nothing_and_follow_the_subnet`, `last_known_good_and_the_cap` |
+| P0.4 profile import/export | **implemented** (inside the settings export) | Settings → Backup | manual (mock) |
+| P0.5 signed manifests | **implemented, inactive** until the owner's key exists | `update.rs` `verify_manifest`, `release.yml` | `signed_manifests` |
+| P0.5 Authenticode / notarization | **blocked** | needs certificates | |
+| P1.1 LAN sharing | **deferred** (threat model done) | `docs/adr/0002-platform-capabilities.md` | |
+| P1.2 live cockpit | **deferred**: needs the owner's OK (it brings back counters removed on 2026-12-12) | | |
+| P1.3 onboarding wizard (Standard / Custom), settings export/import | **implemented** | `Onboarding.tsx` (new installs only), Settings → Backup | `existing_settings_skip_the_guide`; mock UI walk-through |
+| P1.3 guided app repair beyond Discord | **deferred** | Discord restart (with confirmation) exists | |
+| P1.4 bounded self-test / benchmark | **implemented** | `bench.rs`, Settings → Troubleshooting, `gecit --bench`; one end-to-end request in the Doctor | `percentiles`; live run (5/5 each route, 5 MB) |
+| P2 platform ADR | **done** | `docs/adr/0002-platform-capabilities.md` | |

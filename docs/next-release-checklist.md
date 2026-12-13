@@ -2,6 +2,11 @@
 
 Nothing here has been pushed or released; the `trustdpi-next` branch is local until the owner says so.
 
+## Owner decisions still open
+
+- **Live cockpit (P1.2):** it would bring back aggregate counters and bytes, which were removed on 2026-12-12. Decide before it is built.
+- **LAN sharing (P1.1):** threat model in ADR 0002; implement only after review.
+
 ## Blockers the owner has to clear
 
 1. **Release signing key (P0.5).** Until it exists, updates are checked by SHA-256 only (the app says so in Settings → Updates and about).
@@ -30,3 +35,14 @@ Nothing here has been pushed or released; the `trustdpi-next` branch is local un
 | Discord sign-in race | close Geçit and Discord, start Discord, then `gecit.exe --minimized` | Discord restarted in the tray through TRustDPI |
 | Network change | WARP on, then off | "network changed" + re-test in the log both ways |
 | macOS | CI `macos` + `macos-install` jobs | green; a real Mac still needed for the proxy restore |
+| Route policy | `gecit --why discord.com`, `--why intranet`, `--why store.steampowered.com` with Gaming Safe Mode on | through TRustDPI (all sites) / local / Gaming Safe Mode |
+| Doctor | `gecit --report --json`; the Doctor dialog in the window | six steps OK on a working network; "Save as JSON" writes to Downloads |
+| Leftover proxy | quit TRustDPI from Task Manager *and* kill the guard, open the Doctor from a fresh start before Start | "A leftover proxy setting" fails, "Put it back" fixes it |
+| Port conflict | run `python -m http.server 10801` before starting | Doctor: port used by another program |
+| Captive portal | a hotel/café Wi-Fi, or a hotspot with a login page | Doctor warns, "Open the sign-in page" opens it |
+| DNS Health Lab | Settings → DNS → Measure now; add a custom resolver (`https://dns.quad9.net/dns-query` is refused: no JSON) | medians fill in; bad resolver refused with the reason |
+| Network profiles | connect to a phone hotspot and back | a second network appears; the first one's method is used at once on return (log: "a known network") |
+| Settings export/import | export, change a few settings, import the file | settings restored; a hand-broken value is reported, not applied |
+| First-run guide | rename `%APPDATA%\Gecit\config.json` away, start | the guide shows once; Skip and Done both close it for good |
+| Speed test | Settings → Troubleshooting → Speed test; press Stop midway once | numbers for both routes; Stop ends it within a download |
+| Upgrade keeps settings | install over 0.10.7 | no first-run guide (existing settings count as seen), Gaming Safe Mode off |

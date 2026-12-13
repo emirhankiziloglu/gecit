@@ -20,13 +20,21 @@ A user-space, driverless local proxy (HTTP CONNECT + SOCKS5 on 127.0.0.1) that t
 | The user's internet | Geçit dies with the system proxy pointing at it | Guard process, RunOnce, installer restore, restore-before-stop |
 | Local network devices | A website uses a name resolving to 192.168.x through the proxy (bypassing the browser's private-network checks) | Names resolving only to local addresses are refused unless pinned in hosts or excluded (`proxy::connect`) |
 | Site lists / settings | DNS rebinding page reads the PAC file | PAC/status served only for Host 127.0.0.1/localhost/::1 |
-| Updates | Swapped release asset | SHA-256 per asset today; signed manifest (ADR follows P0.5) once the owner's signing key exists |
+| Updates | Swapped release asset | SHA-256 per asset; a minisign-signed manifest (names, sizes, hashes) checked against keys built into the app once the owner's key exists; CI signs the files as built in the run, and fails if the app expects a signature and the key is missing |
+| DNS | A custom DoH resolver redirects questions to plain HTTP or a local service | DoH client follows no redirects; custom resolvers can't be this computer; NXDOMAIN from DoH isn't overridden by the system DNS |
+| Network identity | Profiles reveal where the user has been | networks known by a salted hash of the subnet (salt random per computer, never exported); no IP, SSID or name stored |
+| Support bundles | The doctor's JSON leaks addresses | steps say "on this computer (port N)" / "on another computer" instead of proxy addresses; no visited sites, no IP |
 | Privacy | Visited sites leaking via UI, logs or reports | No per-site list kept; report has no IP and no sites; the log (local only) keeps host names of failed connections, rate-limited |
 | Other local programs | Using the proxy as an open relay | Listener bound to 127.0.0.1 only; SOCKS5/CONNECT to itself refused |
 
 ## Dependencies
 
-New crates are added only with a reason recorded here. Planned for P0.5: `minisign-verify` (verify-only, small, no unsafe, MIT) to check release-manifest signatures; signing happens in CI with the owner's key. Everything else in this milestone uses existing dependencies (reqwest, tokio, serde, winreg, windows-sys).
+New crates are added only with a reason recorded here.
+
+- `minisign-verify` 0.2 (runtime): verify-only, small, MIT; checks the release manifest's signature. Legacy (non-prehashed) signatures are rejected.
+- `minisign` 0.7 (dev-dependency only): makes test keys and signatures for the update tests; not in the shipped binary.
+
+Everything else in this milestone (route policy, DNS Health Lab, doctor, network profiles, settings export/import, speed test) uses existing dependencies (reqwest, tokio, serde, serde_json, sha2, winreg, windows-sys).
 
 ## Platform differences
 
@@ -36,3 +44,8 @@ New crates are added only with a reason recorded here. Planned for P0.5: `minisi
 | Crash guard / RunOnce | yes | not needed for PAC-only (falls back to direct); not implemented |
 | Discord sign-in race | detected and fixed | not implemented |
 | Network change detection | yes (route-based) | yes (same code) |
+| Network profiles (salted subnet hash) | yes | yes (same code) |
+| Doctor: another proxy / organisation policy | manual proxy, auto-config script, IE/Windows proxy policies | auto-config URL per network service only |
+| Doctor: captive portal | Microsoft's connectivity test | same test (works on any OS, not Apple's own) |
+| App matrix: running programs | `tasklist` | `ps` |
+| Speed test, self-test, DNS lab | yes | yes (same code) |
