@@ -35,7 +35,7 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
   const [report, setReport] = useState(false);
   const { probe, stats } = state;
 
-  // A Discord opened before Geçit didn't read the proxy setting.
+  // A Discord opened before TRustDPI didn't read the proxy setting.
   const [early, setEarly] = useState<DiscordInstall[]>([]);
   const loadDiscord = useCallback(async () => {
     try {
@@ -52,7 +52,7 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
   const restartEarly = (name: string) =>
     run(async () => {
       await api.restartDiscord(name);
-      notify(t('{name} Geçit ile açılıyor', '{name} is starting through Geçit', { name }));
+      notify(t('{name} TRustDPI ile açılıyor', '{name} is starting through TRustDPI', { name }));
       setEarly((e) => e.filter((d) => d.name !== name));
     });
 
@@ -72,7 +72,7 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
   const reachable = via && via.results.length > 0 ? via.results.every((r) => r.outcome === 'ok') : null;
   const discordSeen = stats.discord_seen;
   const recent = discordSeen != null && Date.now() - discordSeen < 10 * 60_000;
-  const routing = state.route_all ? t('Tüm siteler Geçit’ten geçiyor', 'Every site goes through Geçit') : t('Listedeki siteler Geçit’ten geçiyor', 'Listed sites go through Geçit');
+  const routing = state.route_all ? t('Tüm siteler TRustDPI’dan geçiyor', 'Every site goes through TRustDPI') : t('Listedeki siteler TRustDPI’dan geçiyor', 'Listed sites go through TRustDPI');
 
   // The answer to "is it working?", and the one thing to do about it.
   let tone: Tone;
@@ -86,18 +86,18 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
   );
   if (state.error) {
     tone = 'danger';
-    headline = t('Geçit başlatılamadı', 'Geçit couldn’t start');
+    headline = t('TRustDPI başlatılamadı', 'TRustDPI couldn’t start');
     detail = t('Port {port} başka bir program tarafından kullanılıyor olabilir. Ayarlar’dan başka bir port seç.', 'Another program may be using port {port}. Pick another port in Settings.', { port: state.port });
     action = primary(t('Ayarlar’a git', 'Go to Settings'), () => go('settings'));
   } else if (!state.running) {
     tone = 'neutral';
-    headline = t('Geçit durdu', 'Geçit is stopped');
+    headline = t('TRustDPI durdu', 'TRustDPI is stopped');
     detail = t('İnternetin doğrudan bağlanıyor; engelli siteler açılmaz.', 'Your internet connects directly; blocked sites won’t open.');
     action = primary(t('Başlat', 'Start'), () => run(() => api.start()));
   } else if (state.system_proxy && !state.proxy_on) {
     tone = 'danger';
-    headline = t('Geçit çalışıyor ama sistem proxy ayarı uygulanmadı', 'Geçit is running, but the system proxy setting isn’t applied');
-    detail = t('Tarayıcılar ve Discord Geçit’i kullanmıyor. Tekrar dene; olmazsa kayıtlara bak.', 'Browsers and Discord aren’t using Geçit. Try again; if it fails, check the logs.');
+    headline = t('TRustDPI çalışıyor ama sistem proxy ayarı uygulanmadı', 'TRustDPI is running, but the system proxy setting isn’t applied');
+    detail = t('Tarayıcılar ve Discord TRustDPI’ı kullanmıyor. Tekrar dene; olmazsa kayıtlara bak.', 'Browsers and Discord aren’t using TRustDPI. Try again; if it fails, check the logs.');
     action = primary(t('Tekrar dene', 'Try again'), () => run(() => api.start()));
   } else if (probe.running) {
     tone = 'pending';
@@ -105,16 +105,16 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
     detail = routing;
   } else if (!probe.at) {
     tone = 'pending';
-    headline = t('Geçit çalışıyor', 'Geçit is running');
+    headline = t('TRustDPI çalışıyor', 'TRustDPI is running');
     detail = `${routing} · ${t('Discord henüz test edilmedi', 'Discord not tested yet')}`;
     action = primary(t('Discord’u test et', 'Test Discord'), testNow);
   } else if (probe.blocked === false) {
     tone = 'success';
-    headline = t('Geçit çalışıyor · Discord bu bağlantıda engelli değil', 'Geçit is running · Discord isn’t blocked here');
+    headline = t('TRustDPI çalışıyor · Discord bu bağlantıda engelli değil', 'TRustDPI is running · Discord isn’t blocked here');
     detail = routing;
   } else if (reachable) {
     tone = 'success';
-    headline = t('Geçit çalışıyor · Discord erişilebilir', 'Geçit is running · Discord is reachable');
+    headline = t('TRustDPI çalışıyor · Discord erişilebilir', 'TRustDPI is running · Discord is reachable');
     detail = routing;
   } else if (probe.best) {
     tone = 'danger';
@@ -200,7 +200,7 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
                     {probe.at ? `${t('Son test', 'Last test')}: ${formatAgo(probe.at, lang)}` : ''}
                     {state.network_changed_at != null && Date.now() - state.network_changed_at < 30 * 60_000 &&
                       ` · ${t('Ağ değişti, yeniden test edildi', 'Network changed, tested again')} (${formatAgo(state.network_changed_at, lang)})`}
-                    {recent && discordSeen != null && ` · ${t('Son Discord trafiği Geçit’ten geçti', 'Discord traffic last went through Geçit')} ${formatAgo(discordSeen, lang)}`}
+                    {recent && discordSeen != null && ` · ${t('Son Discord trafiği TRustDPI’dan geçti', 'Discord traffic last went through TRustDPI')} ${formatAgo(discordSeen, lang)}`}
                   </Typography>
                   {tone === 'success' && (
                     <Button size="small" variant="text" onClick={testNow} disabled={probe.running || busy}>
@@ -222,11 +222,11 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
             severity="warning"
             action={
               <Button color="inherit" size="small" onClick={() => restartEarly(d.name)} disabled={busy}>
-                {t('Geçit ile yeniden başlat', 'Restart with Geçit')}
+                {t('TRustDPI ile yeniden başlat', 'Restart with TRustDPI')}
               </Button>
             }
           >
-            {t('{name} Geçit’ten önce açılmış. Bağlanamıyorsa Geçit ile yeniden başlat.', '{name} was opened before Geçit. If it can’t connect, restart it through Geçit.', { name: d.name })}
+            {t('{name} TRustDPI’dan önce açılmış. Bağlanamıyorsa TRustDPI ile yeniden başlat.', '{name} was opened before TRustDPI. If it can’t connect, restart it through TRustDPI.', { name: d.name })}
           </Alert>
         ))}
 
@@ -240,7 +240,7 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
               <Box sx={{ flex: 1, minWidth: 220 }}>
                 <Typography sx={{ fontWeight: 600 }}>{t('Bir site açılmıyor mu?', 'A site won’t open?')}</Typography>
                 <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                  {t('Adresini yaz; Geçit engelli mi, hangi yolla açıldığını söylesin.', 'Type its address; Geçit tells you if it’s blocked and what opens it.')}
+                  {t('Adresini yaz; TRustDPI engelli mi, hangi yolla açıldığını söylesin.', 'Type its address; TRustDPI tells you if it’s blocked and what opens it.')}
                 </Typography>
               </Box>
               <Button variant="outlined" onClick={() => go('sites')}>

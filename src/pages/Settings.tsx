@@ -45,8 +45,8 @@ export default function Settings({ state, refresh }: PageProps) {
           <SwitchRow
             title={t('Sistem proxy ayarını kullan', 'Use the system proxy setting')}
             description={t(
-              'Tarayıcılar ve Discord Geçit’i kendiliğinden kullanır. Geçit kapanınca ayar eski haline döner.',
-              'Browsers and Discord use Geçit on their own. The setting goes back when Geçit closes.',
+              'Tarayıcılar ve Discord TRustDPI’ı kendiliğinden kullanır. TRustDPI kapanınca ayar eski haline döner.',
+              'Browsers and Discord use TRustDPI on their own. The setting goes back when TRustDPI closes.',
             )}
             checked={state.system_proxy}
             onChange={(v) => set('system_proxy', v)}
@@ -63,15 +63,15 @@ export default function Settings({ state, refresh }: PageProps) {
           <SwitchRow
             title={t('HTTP indirmelerini HTTPS’e yükselt', 'Fetch HTTP downloads over HTTPS')}
             description={t(
-              'Servis sağlayıcın şifresiz indirmeleri yavaşlatıyorsa (Türk Telekom’da 0,3 MB/s yerine 62 MB/s) Geçit dosyayı aynı sunucudan HTTPS ile indirir.',
-              'If your ISP throttles unencrypted downloads (0.3 MB/s instead of 62 MB/s on Türk Telekom), Geçit fetches the file from the same server over HTTPS.',
+              'Servis sağlayıcın şifresiz indirmeleri yavaşlatıyorsa (Türk Telekom’da 0,3 MB/s yerine 62 MB/s) TRustDPI dosyayı aynı sunucudan HTTPS ile indirir.',
+              'If your ISP throttles unencrypted downloads (0.3 MB/s instead of 62 MB/s on Türk Telekom), TRustDPI fetches the file from the same server over HTTPS.',
             )}
             checked={state.https_upgrade}
             onChange={(v) => set('https_upgrade', v)}
           />
           <SettingRow
             title={t('Port', 'Port')}
-            description={t('Geçit’in 127.0.0.1 üzerinde dinlediği port. Değiştirirsen Geçit yeniden başlar.', 'The port Geçit listens on at 127.0.0.1. Changing it restarts Geçit.')}
+            description={t('TRustDPI’ın 127.0.0.1 üzerinde dinlediği port. Değiştirirsen TRustDPI yeniden başlar.', 'The port TRustDPI listens on at 127.0.0.1. Changing it restarts TRustDPI.')}
             last
             control={
               <Stack
@@ -101,22 +101,22 @@ export default function Settings({ state, refresh }: PageProps) {
         <Section title={t('Başlangıç', 'Startup')}>
           <SwitchRow
             title={t('Oturum açılınca başlat', 'Start at sign-in')}
-            description={t('Oturum açtığında Geçit arka planda, pencere açmadan başlar.', 'Geçit starts in the background when you sign in, without opening a window.')}
+            description={t('Oturum açtığında TRustDPI arka planda, pencere açmadan başlar.', 'TRustDPI starts in the background when you sign in, without opening a window.')}
             checked={state.autostart}
             onChange={(v) => set('autostart', v)}
           />
           <SwitchRow
-            title={t('Discord Geçit’ten önce açılırsa yeniden başlat', 'Restart Discord if it opens before Geçit')}
+            title={t('Discord TRustDPI’dan önce açılırsa yeniden başlat', 'Restart Discord if it opens before TRustDPI')}
             description={t(
-              'Oturum açılırken Discord Geçit’ten önce açılırsa engeli aşamaz. Geçit onu kendi üzerinden, simge durumunda yeniden başlatır.',
-              'If Discord opens before Geçit at sign-in, it can’t get past the block. Geçit restarts it through itself, in the tray.',
+              'Oturum açılırken Discord TRustDPI’dan önce açılırsa engeli aşamaz. TRustDPI onu kendi üzerinden, simge durumunda yeniden başlatır.',
+              'If Discord opens before TRustDPI at sign-in, it can’t get past the block. TRustDPI restarts it through itself, in the tray.',
             )}
             checked={state.restart_discord_at_start}
             onChange={(v) => set('restart_discord_at_start', v)}
           />
           <SwitchRow
             title={t('Kapatınca arka planda çalışmaya devam et', 'Keep running in the background when closed')}
-            description={t('Pencereyi kapatınca Geçit çalışmaya devam eder, simgesine tıklayarak geri açabilirsin. Bu kapalıysa pencereyi kapatmak Geçit’ten çıkar.', 'Closing the window keeps Geçit running. Click its icon to bring it back. With this off, closing the window quits Geçit.')}
+            description={t('Pencereyi kapatınca TRustDPI çalışmaya devam eder, simgesine tıklayarak geri açabilirsin. Bu kapalıysa pencereyi kapatmak TRustDPI’dan çıkar.', 'Closing the window keeps TRustDPI running. Click its icon to bring it back. With this off, closing the window quits TRustDPI.')}
             checked={state.close_to_tray}
             onChange={(v) => set('close_to_tray', v)}
             last
@@ -151,7 +151,7 @@ export default function Settings({ state, refresh }: PageProps) {
 
         <Section title={t('Güncellemeler ve hakkında', 'Updates and about')}>
           <SettingRow
-            title={u.latest ? t('Geçit {version} hazır', 'Geçit {version} is available', { version: u.latest }) : t('Geçit {version}', 'Geçit {version}', { version: state.version })}
+            title={u.latest ? t('TRustDPI {version} hazır', 'TRustDPI {version} is available', { version: u.latest }) : t('TRustDPI {version}', 'TRustDPI {version}', { version: state.version })}
             description={
               progressText(u) ??
               (u.status === 'error' && u.error
@@ -192,8 +192,8 @@ export default function Settings({ state, refresh }: PageProps) {
           <SwitchRow
             title={t('Güncellemeleri kendiliğinden denetle', 'Check for updates automatically')}
             description={t(
-              'Geçit açılışta ve günde iki kez GitHub’da yeni sürüm var mı diye bakar. Kurmadan önce sana sorar.',
-              'Geçit looks for a new version on GitHub when it starts and twice a day. It asks before installing anything.',
+              'TRustDPI açılışta ve günde iki kez GitHub’da yeni sürüm var mı diye bakar. Kurmadan önce sana sorar.',
+              'TRustDPI looks for a new version on GitHub when it starts and twice a day. It asks before installing anything.',
             )}
             checked={state.auto_update}
             onChange={(v) => set('auto_update', v)}
@@ -225,7 +225,7 @@ export default function Settings({ state, refresh }: PageProps) {
           />
           <SettingRow
             title={t('Kayıtlar', 'Logs')}
-            description={t('Geçit’in kayıt dosyası ve ayarları. Bir sorun bildirirken bunları da eklersen işimize yarar.', 'Geçit’s log file and settings. Attach them when you report a problem.')}
+            description={t('TRustDPI’ın kayıt dosyası ve ayarları. Bir sorun bildirirken bunları da eklersen işimize yarar.', 'TRustDPI’s log file and settings. Attach them when you report a problem.')}
             control={
               <Button variant="outlined" onClick={() => api.openLogs()}>
                 {t('Klasörü aç', 'Open folder')}
@@ -234,14 +234,14 @@ export default function Settings({ state, refresh }: PageProps) {
           />
           <SettingRow
             title={t('Sistem proxy ayarını geri al', 'Restore the system proxy setting')}
-            description={t('Geçit’i durdurur ve sistem proxy ayarını Geçit’ten önceki haline getirir.', 'Stops Geçit and puts the system proxy setting back to how it was before Geçit.')}
+            description={t('TRustDPI’ı durdurur ve sistem proxy ayarını TRustDPI’dan önceki haline getirir.', 'Stops TRustDPI and puts the system proxy setting back to how it was before TRustDPI.')}
             control={
               <Button
                 variant="outlined"
                 onClick={async () => {
                   try {
                     await api.restoreProxy();
-                    notify(t('Sistem proxy ayarı geri alındı; Geçit durdu', 'System proxy setting restored; Geçit stopped'));
+                    notify(t('Sistem proxy ayarı geri alındı; TRustDPI durdu', 'System proxy setting restored; TRustDPI stopped'));
                   } catch (e) {
                     notify(String(e), 'error');
                   }
@@ -253,7 +253,7 @@ export default function Settings({ state, refresh }: PageProps) {
             }
           />
           <SettingRow
-            title={t('Geçit’ten çık', 'Quit Geçit')}
+            title={t('TRustDPI’dan çık', 'Quit TRustDPI')}
             description={t('Bağlantıları kapatır ve sistem proxy ayarını geri alır.', 'Closes connections and restores the system proxy setting.')}
             last
             control={

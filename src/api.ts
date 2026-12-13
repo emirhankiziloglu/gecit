@@ -39,17 +39,17 @@ export interface GecitState {
   autostart: boolean;
   close_to_tray: boolean;
   auto_update: boolean;
-  /** At sign-in, restart a Discord that started before Geçit. */
+  /** At sign-in, restart a Discord that started before TRustDPI. */
   restart_discord_at_start: boolean;
   update: UpdateInfo;
   language: 'tr' | 'en' | 'ru' | 'es';
   theme: 'system' | 'light' | 'dark';
   domains: string[];
-  /** Sites that never go through Geçit. */
+  /** Sites that never go through TRustDPI. */
   excluded: string[];
   default_domains: string[];
   pac_url: string;
-  /** When Discord was last started through Geçit (ms), if it was. */
+  /** When Discord was last started through TRustDPI (ms), if it was. */
   discord_restarted_at: number | null;
   /** When the network last changed (the methods were tested again then). */
   network_changed_at: number | null;
@@ -80,7 +80,7 @@ export interface SiteTest {
   /** Ways that got an answer, fastest first: [strategy, ms]. */
   works: [Strategy, number][];
   current_works: boolean;
-  /** Goes through Geçit as things are set. */
+  /** Goes through TRustDPI as things are set. */
   routed: boolean;
   excluded: boolean;
 }
@@ -90,7 +90,7 @@ export interface DiscordInstall {
   path: string;
   running: boolean;
   drover: boolean;
-  /** Running since before Geçit, not through it: can't get past the block. */
+  /** Running since before TRustDPI, not through it: can't get past the block. */
   before_gecit: boolean;
 }
 
@@ -239,10 +239,10 @@ async function mock<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
     }
     case 'diagnostics':
       await new Promise((r) => window.setTimeout(r, 1200));
-      return `Geçit 0.10.5 diagnostics · 2026-12-12 15:48 UTC+03:00
+      return `TRustDPI 0.10.5 diagnostics · 2026-12-12 15:48 UTC+03:00
 System: Windows 11 25H2 (build 26200) · x86_64
 Network: TTNET - TTNet A.S., TR (AS47331) · IPv4 · WARP off
-Geçit: running · system proxy on · all sites · port 10801 · DoH on · HTTPS upgrade on
+TRustDPI: running · system proxy on · all sites · port 10801 · DoH on · HTTPS upgrade on
 Method: tlsrec-sni (automatic) · exceptions: 0
 
 DNS for discord.com:

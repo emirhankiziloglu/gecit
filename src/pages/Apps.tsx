@@ -77,7 +77,7 @@ export default function Apps({ state, go }: PageProps) {
     setBusy(d.name);
     try {
       await api.restartDiscord(d.name);
-      notify(t('{name} Geçit ile açılıyor', '{name} is starting through Geçit', { name: d.name }));
+      notify(t('{name} TRustDPI ile açılıyor', '{name} is starting through TRustDPI', { name: d.name }));
     } catch (e) {
       notify(String(e), 'error');
     }
@@ -89,15 +89,15 @@ export default function Apps({ state, go }: PageProps) {
     <>
       <PageHeader
         title={t('Uygulamalar', 'Apps')}
-        subtitle={t('Tarayıcılar sistem proxy ayarıyla Geçit’i kendiliğinden kullanır. Discord, ayara uymayan programlar ve diğerleri burada.', 'Browsers use Geçit on their own through the system proxy setting. Discord, programs that ignore it, and the rest are here.')}
+        subtitle={t('Tarayıcılar sistem proxy ayarıyla TRustDPI’ı kendiliğinden kullanır. Discord, ayara uymayan programlar ve diğerleri burada.', 'Browsers use TRustDPI on their own through the system proxy setting. Discord, programs that ignore it, and the rest are here.')}
       />
 
       <Stack sx={{ gap: 3 }}>
         <Section
           title="Discord"
           description={t(
-            'Discord sistem proxy ayarını açılışta okur. Geçit’ten önce açıldıysa bir kez Geçit ile yeniden başlat; Discord’un dosyalarına dokunulmaz.',
-            'Discord reads the system proxy setting when it starts. If it was open before Geçit, restart it through Geçit once; no Discord file is touched.',
+            'Discord sistem proxy ayarını açılışta okur. TRustDPI’dan önce açıldıysa bir kez TRustDPI ile yeniden başlat; Discord’un dosyalarına dokunulmaz.',
+            'Discord reads the system proxy setting when it starts. If it was open before TRustDPI, restart it through TRustDPI once; no Discord file is touched.',
           )}
         >
           {installs === null ? (
@@ -106,7 +106,7 @@ export default function Apps({ state, go }: PageProps) {
             <Box>
               <Typography sx={{ fontWeight: 600 }}>{t('Discord masaüstü uygulaması bulunamadı', 'Discord’s desktop app wasn’t found')}</Typography>
               <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5 }}>
-                {t('Tarayıcıda discord.com/app de Geçit ile çalışır.', 'discord.com/app in your browser works with Geçit too.')}
+                {t('Tarayıcıda discord.com/app de TRustDPI ile çalışır.', 'discord.com/app in your browser works with TRustDPI too.')}
               </Typography>
             </Box>
           ) : (
@@ -122,15 +122,15 @@ export default function Apps({ state, go }: PageProps) {
                       {!d.running ? (
                         <StatusBadge status="neutral">{t('Kapalı', 'Closed')}</StatusBadge>
                       ) : d.before_gecit ? (
-                        <StatusBadge status="pending">{t('Geçit’ten önce açılmış', 'Opened before Geçit')}</StatusBadge>
+                        <StatusBadge status="pending">{t('TRustDPI’dan önce açılmış', 'Opened before TRustDPI')}</StatusBadge>
                       ) : (
                         <StatusBadge status="success">{t('Açık', 'Running')}</StatusBadge>
                       )}
                     </Stack>
                     <Typography variant="body2" sx={{ color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {[
-                        state.discord_restarted_at ? t('Geçit ile başlatıldı: {ago}', 'Started through Geçit {ago}', { ago: formatAgo(state.discord_restarted_at, lang) }) : null,
-                        discordSeen ? t('Son Discord trafiği Geçit’ten geçti: {ago}', 'Discord traffic last went through Geçit {ago}', { ago: formatAgo(discordSeen, lang) }) : null,
+                        state.discord_restarted_at ? t('TRustDPI ile başlatıldı: {ago}', 'Started through TRustDPI {ago}', { ago: formatAgo(state.discord_restarted_at, lang) }) : null,
+                        discordSeen ? t('Son Discord trafiği TRustDPI’dan geçti: {ago}', 'Discord traffic last went through TRustDPI {ago}', { ago: formatAgo(discordSeen, lang) }) : null,
                       ]
                         .filter(Boolean)
                         .join(' · ') || d.path}
@@ -142,14 +142,14 @@ export default function Apps({ state, go }: PageProps) {
                     onClick={() => (d.running ? setConfirm(d) : restart(d))}
                     startIcon={busy === d.name ? <CircularProgress size={14} color="inherit" /> : undefined}
                   >
-                    {d.running ? t('Geçit ile yeniden başlat', 'Restart with Geçit') : t('Geçit ile başlat', 'Start with Geçit')}
+                    {d.running ? t('TRustDPI ile yeniden başlat', 'Restart with TRustDPI') : t('TRustDPI ile başlat', 'Start with TRustDPI')}
                   </Button>
                 </Stack>
                 {d.drover && (
                   <Alert severity="warning" sx={{ mt: 1.5 }}>
                     {t(
-                      'SplitWire-Turkey’in drover’ı (version.dll) bu Discord’da kurulu ve Discord’u ByeDPI’a (127.0.0.1:1080) yönlendiriyor. Geçit’i kullanmak için SplitWire’da “ByeDPI’ı Kaldır”a bas.',
-                      'SplitWire-Turkey’s drover (version.dll) is installed in this Discord and sends it to ByeDPI (127.0.0.1:1080). To use Geçit, press “Remove ByeDPI” in SplitWire.',
+                      'SplitWire-Turkey’in drover’ı (version.dll) bu Discord’da kurulu ve Discord’u ByeDPI’a (127.0.0.1:1080) yönlendiriyor. TRustDPI’ı kullanmak için SplitWire’da “ByeDPI’ı Kaldır”a bas.',
+                      'SplitWire-Turkey’s drover (version.dll) is installed in this Discord and sends it to ByeDPI (127.0.0.1:1080). To use TRustDPI, press “Remove ByeDPI” in SplitWire.',
                     )}
                   </Alert>
                 )}
@@ -158,7 +158,7 @@ export default function Apps({ state, go }: PageProps) {
           )}
           {!state.running && installs && installs.length > 0 && (
             <Typography variant="body2" sx={{ color: 'text.secondary', mt: 1.5 }}>
-              {t('Önce Geçit’i başlat.', 'Start Geçit first.')}
+              {t('Önce TRustDPI’ı başlat.', 'Start TRustDPI first.')}
             </Typography>
           )}
         </Section>
@@ -172,7 +172,7 @@ export default function Apps({ state, go }: PageProps) {
               </Button>
             }
           >
-            {t('Sistem proxy ayarı kapalı: tarayıcılar ve Discord Geçit’i kullanmıyor.', 'The system proxy setting is off: browsers and Discord aren’t using Geçit.')}
+            {t('Sistem proxy ayarı kapalı: tarayıcılar ve Discord TRustDPI’ı kullanmıyor.', 'The system proxy setting is off: browsers and Discord aren’t using TRustDPI.')}
           </Alert>
         )}
 
@@ -180,7 +180,7 @@ export default function Apps({ state, go }: PageProps) {
 
         <Section
           title={t('Elle bağla', 'Connect by hand')}
-          description={t('Kendi proxy ayarı olan bir programa bu adreslerden birini yaz. Geçit yalnızca bu bilgisayardan gelen bağlantıları kabul eder.', 'Put one of these in a program’s own proxy setting. Geçit only accepts connections from this computer.')}
+          description={t('Kendi proxy ayarı olan bir programa bu adreslerden birini yaz. TRustDPI yalnızca bu bilgisayardan gelen bağlantıları kabul eder.', 'Put one of these in a program’s own proxy setting. TRustDPI only accepts connections from this computer.')}
         >
           <CopyRow label="SOCKS5" value={`127.0.0.1:${state.port}`} />
           <CopyRow label="HTTP / HTTPS" value={`127.0.0.1:${state.port}`} />
@@ -193,8 +193,8 @@ export default function Apps({ state, go }: PageProps) {
         <DialogContent>
           <DialogContentText>
             {t(
-              'Discord kapanıp Geçit ile yeniden açılacak. Sesli sohbetteysen bağlantın kısa bir süre kopar.',
-              'Discord will close and reopen through Geçit. If you’re in a voice call, you’ll drop out briefly.',
+              'Discord kapanıp TRustDPI ile yeniden açılacak. Sesli sohbetteysen bağlantın kısa bir süre kopar.',
+              'Discord will close and reopen through TRustDPI. If you’re in a voice call, you’ll drop out briefly.',
             )}
           </DialogContentText>
         </DialogContent>

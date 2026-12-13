@@ -1,5 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-//! Geçit: gets Discord (and other sites blocked by SNI filtering) past
+//! TRustDPI: gets Discord (and other sites blocked by SNI filtering) past
 //! Turkey's DPI, from one small program with no services, drivers or
 //! administrator rights. See README.md.
 
@@ -15,7 +15,7 @@ mod update;
 use engine::desync::Strategy;
 use std::sync::{Arc, RwLock};
 
-const HELP: &str = "Geçit — DPI bypass for Discord and other blocked sites
+const HELP: &str = "TRustDPI — DPI bypass for Discord and other blocked sites
 
 USAGE:
   gecit                       open the window (the usual way)
@@ -38,13 +38,13 @@ fn main() {
     let has = |flag: &str| args.iter().any(|a| a == flag);
     let value = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
 
-    // Started by Geçit itself: waits for it to end, then puts the proxy
+    // Started by TRustDPI itself: waits for it to end, then puts the proxy
     // setting back if it ended without doing so (a crash, Task Manager).
     if has("--guard") {
         if let Some(pid) = value("--guard").and_then(|p| p.parse().ok()) {
             system::wait_for_exit(pid);
             std::thread::sleep(std::time::Duration::from_millis(500));
-            put_proxy_back_unless_running("Geçit ended without putting the proxy setting back");
+            put_proxy_back_unless_running("TRustDPI ended without putting the proxy setting back");
         }
         return;
     }
@@ -82,15 +82,15 @@ fn main() {
             }
         } else if has("--report") {
             // The same report as Settings → Troubleshooting, for the console
-            // (Geçit itself not running in this process).
+            // (TRustDPI itself not running in this process).
             let report = service::Core::new().diagnostics();
-            // This process isn't the Geçit that may be running; say which is.
+            // This process isn't the TRustDPI that may be running; say which is.
             let running = gecit_answers(config::Config::load().port);
             let report = if running {
                 // This process's proxy setting and session say nothing about
                 // the window's: left out (Settings → Troubleshooting has them).
                 report
-                    .replacen("Geçit: stopped · system proxy off · ", "Geçit: running (in the window; this report is from the console) · ", 1)
+                    .replacen("TRustDPI: stopped · system proxy off · ", "TRustDPI: running (in the window; this report is from the console) · ", 1)
                     .lines()
                     .filter(|l| !l.starts_with("This session:") && !l.starts_with("Needed another way:"))
                     .map(|l| {
@@ -101,17 +101,17 @@ fn main() {
                     })
                     .collect::<String>()
             } else {
-                report.replacen("Geçit: stopped", "Geçit: not running", 1)
+                report.replacen("TRustDPI: stopped", "TRustDPI: not running", 1)
             };
             print!("{report}");
         } else if has("--update") {
             update_now();
         } else if has("--restore-proxy") && has("--at-sign-in") {
-            // After Windows went down with Geçit running: unless Geçit is
+            // After Windows went down with TRustDPI running: unless TRustDPI is
             // started again at sign-in, its setting would leave no internet.
             std::thread::sleep(std::time::Duration::from_secs(20));
-            if !put_proxy_back_unless_running("the proxy setting was still Geçit's at sign-in") {
-                // Geçit started at sign-in: Windows used up the entry it had
+            if !put_proxy_back_unless_running("the proxy setting was still TRustDPI's at sign-in") {
+                // TRustDPI started at sign-in: Windows used up the entry it had
                 // set again, so it's set once more for next time.
                 system::set_restore_at_sign_in(true);
             }
@@ -136,11 +136,11 @@ fn main() {
     }
 
     init_log(false);
-    log::info!("Geçit {} starting", env!("CARGO_PKG_VERSION"));
+    log::info!("TRustDPI {} starting", env!("CARGO_PKG_VERSION"));
     gui::run(has("--minimized"));
 }
 
-/// Whether a Geçit answers on `port` (not just any program there).
+/// Whether a TRustDPI answers on `port` (not just any program there).
 fn gecit_answers(port: u16) -> bool {
     use std::io::{Read, Write};
     let Ok(mut s) = std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], port)), std::time::Duration::from_secs(2)) else { return false };
@@ -153,8 +153,8 @@ fn gecit_answers(port: u16) -> bool {
     String::from_utf8_lossy(&answer).contains("is running")
 }
 
-/// The proxy setting back as it was before Geçit, if it's still Geçit's
-/// and no Geçit is there to answer it. False: a Geçit is running.
+/// The proxy setting back as it was before TRustDPI, if it's still TRustDPI's
+/// and no TRustDPI is there to answer it. False: a TRustDPI is running.
 fn put_proxy_back_unless_running(why: &str) -> bool {
     if !system::proxy_is_ours() {
         return true;
@@ -171,15 +171,15 @@ fn put_proxy_back_unless_running(why: &str) -> bool {
     true
 }
 
-/// `--update`: the latest version, from the console. A running Geçit isn't
+/// `--update`: the latest version, from the console. A running TRustDPI isn't
 /// restarted (the setup closes it; a portable or Mac one keeps running the
 /// old version until it's opened again).
 fn update_now() {
-    println!("Geçit {}: checking GitHub ...", update::current());
+    println!("TRustDPI {}: checking GitHub ...", update::current());
     match update::check() {
         Ok(false) => println!("Up to date."),
         Ok(true) => {
-            println!("Geçit {} is out; downloading ...", update::view().latest.unwrap_or_default());
+            println!("TRustDPI {} is out; downloading ...", update::view().latest.unwrap_or_default());
             match update::install().and_then(update::relaunch_setup_only) {
                 Ok(()) => println!("Done."),
                 Err(e) => {
@@ -230,7 +230,7 @@ fn serve(port: u16, strategy: Strategy) {
     let live = Arc::new(RwLock::new(engine::Live { port, strategy, domains: cfg.domains, excluded: cfg.excluded, https_upgrade: cfg.https_upgrade, route_all: cfg.route_all }));
     match engine::Engine::start(port, live, Arc::new(engine::Stats::default())) {
         Ok(e) => {
-            println!("Geçit {}: SOCKS5 and HTTP proxy on {} ({}). Ctrl+C stops it.", env!("CARGO_PKG_VERSION"), e.addr, strategy.label());
+            println!("TRustDPI {}: SOCKS5 and HTTP proxy on {} ({}). Ctrl+C stops it.", env!("CARGO_PKG_VERSION"), e.addr, strategy.label());
             loop {
                 std::thread::park();
             }
@@ -251,7 +251,7 @@ fn attach_console() {
 }
 
 /// The log: `%APPDATA%\Gecit\gecit.log`, or the console. Appended to (a
-/// second start, which only hands over to the running Geçit, mustn't wipe
+/// second start, which only hands over to the running TRustDPI, mustn't wipe
 /// its log); over 1 MB it moves to `gecit.old.log`.
 fn init_log(console: bool) {
     let mut b = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"));

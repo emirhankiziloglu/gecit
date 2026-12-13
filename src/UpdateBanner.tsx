@@ -10,7 +10,7 @@ export function useUpdateText() {
   const t = useT();
   return (u: GecitState['update']) => {
     if (u.status === 'downloading') return t('İndiriliyor… %{percent}', 'Downloading… {percent}%', { percent: Math.round((u.progress ?? 0) * 100) });
-    if (u.status === 'installing') return t('Kuruluyor; Geçit birazdan yeniden açılacak…', 'Installing; Geçit will reopen in a moment…');
+    if (u.status === 'installing') return t('Kuruluyor; TRustDPI birazdan yeniden açılacak…', 'Installing; TRustDPI will reopen in a moment…');
     return null;
   };
 }
@@ -35,13 +35,13 @@ export default function UpdateBanner({ state, refresh }: { state: GecitState; re
           <SystemUpdateAltRounded />
         </IconBox>
         <Box sx={{ flex: 1, minWidth: 220 }}>
-          <Typography sx={{ fontWeight: 600, fontSize: 14 }}>{t('Geçit {version} hazır', 'Geçit {version} is available', { version: u.latest })}</Typography>
+          <Typography sx={{ fontWeight: 600, fontSize: 14 }}>{t('TRustDPI {version} hazır', 'TRustDPI {version} is available', { version: u.latest })}</Typography>
           <Typography variant="body2" sx={{ color: failed ? 'error.main' : 'text.secondary' }}>
             {failed
               ? t('Güncellenemedi: {error}', 'Couldn’t update: {error}', { error: u.error ?? '' })
               : (progressText(u) ??
                 (u.can_install
-                  ? t('İndirilip kurulur, Geçit birkaç saniye içinde yeniden açılır. Şu an {current} kullanıyorsun.', 'It downloads and installs, and Geçit reopens in a few seconds. You have {current}.', { current: state.version })
+                  ? t('İndirilip kurulur, TRustDPI birkaç saniye içinde yeniden açılır. Şu an {current} kullanıyorsun.', 'It downloads and installs, and TRustDPI reopens in a few seconds. You have {current}.', { current: state.version })
                   : t('Bu kopya kendini güncelleyemiyor; yeni sürümü GitHub’dan indir.', 'This copy can’t update itself; download the new version from GitHub.')))}
           </Typography>
         </Box>

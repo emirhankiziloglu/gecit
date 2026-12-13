@@ -2,7 +2,7 @@ import { createTheme } from '@mui/material/styles';
 
 // Material supplies the system (roles, type scale, behaviour); the surface is
 // calm: a faint canvas, white cards with a soft shadow, one dark ink primary,
-// and Geçit's red only as a small accent.
+// and TRustDPI's red only as a small accent.
 
 declare module '@mui/material/styles' {
   interface TypeBackground {
@@ -32,7 +32,7 @@ export const theme = createTheme({
     light: {
       palette: {
         primary: { main: '#18181B', contrastText: '#FFFFFF' },
-        brand: { main: '#D9432E', contrastText: '#FFFFFF' },
+        brand: { main: '#DD6538', contrastText: '#FFFFFF' },
         background: { default: '#F4F4F5', paper: '#FFFFFF', frame: '#FAFAFA', muted: '#F7F7F8' },
         text: { primary: '#18181B', secondary: '#71717A' },
         divider: '#E4E4E7',
@@ -46,7 +46,7 @@ export const theme = createTheme({
     dark: {
       palette: {
         primary: { main: '#FAFAFA', contrastText: '#18181B' },
-        brand: { main: '#FF7A66', contrastText: '#0C0C0E' },
+        brand: { main: '#F0875E', contrastText: '#0C0C0E' },
         background: { default: '#121215', paper: '#18181C', frame: '#0C0C0E', muted: '#1F1F24' },
         text: { primary: '#FAFAFA', secondary: '#A1A1AA' },
         divider: '#2A2A30',

@@ -1,4 +1,4 @@
-//! Geçit's running state, shared by the window (Tauri commands), the
+//! TRustDPI's running state, shared by the window (Tauri commands), the
 //! notification-area icon and the exit path.
 
 use crate::config::Config;
@@ -18,15 +18,15 @@ pub struct Core {
     error: Mutex<Option<String>>,
     proxy_on: AtomicBool,
     probe: Arc<Mutex<ProbeState>>,
-    /// When Discord was last started through Geçit (ms since the epoch; 0: never).
+    /// When Discord was last started through TRustDPI (ms since the epoch; 0: never).
     discord_restarted_at: AtomicU64,
     /// When the proxy setting last went on: a program started before it
     /// didn't read it.
     proxy_applied_at: Mutex<Option<std::time::SystemTime>>,
-    /// The last answer to "did this Discord start before Geçit?", by the
+    /// The last answer to "did this Discord start before TRustDPI?", by the
     /// time its oldest process started (asking costs a PowerShell run).
     discord_checked: Mutex<std::collections::HashMap<&'static str, (std::time::SystemTime, Option<bool>)>>,
-    /// When Geçit last saw the network change (ms since the epoch; 0: not yet).
+    /// When TRustDPI last saw the network change (ms since the epoch; 0: not yet).
     network_changed_at: AtomicU64,
 }
 
@@ -75,7 +75,7 @@ pub struct State {
 struct StatsView {
     total: u64,
     failed: u64,
-    /// When Discord's traffic last went through Geçit (ms), if it did.
+    /// When Discord's traffic last went through TRustDPI (ms), if it did.
     discord_seen: Option<u64>,
 }
 
@@ -104,7 +104,7 @@ struct ResultView {
     ms: Option<u32>,
 }
 
-/// One site tried the ways Geçit knows ("Site açılmıyor mu?").
+/// One site tried the ways TRustDPI knows ("Site açılmıyor mu?").
 #[derive(Serialize)]
 pub struct SiteTest {
     host: String,
@@ -114,9 +114,9 @@ pub struct SiteTest {
     direct: &'static str,
     /// The ways that got an answer, fastest first, with milliseconds.
     works: Vec<(Strategy, u32)>,
-    /// The way Geçit uses now got an answer.
+    /// The way TRustDPI uses now got an answer.
     current_works: bool,
-    /// Whether this site goes through Geçit as things are set.
+    /// Whether this site goes through TRustDPI as things are set.
     routed: bool,
     excluded: bool,
 }
@@ -127,7 +127,7 @@ pub struct DiscordView {
     path: String,
     running: bool,
     drover: bool,
-    /// Running since before Geçit's proxy setting, not through Geçit: it
+    /// Running since before TRustDPI's proxy setting, not through TRustDPI: it
     /// didn't read the setting, so it can't get past the block.
     before_gecit: bool,
 }
@@ -309,7 +309,7 @@ impl Core {
             }
             Err(e) => {
                 log::error!("couldn't listen on port {port}: {e}");
-                // A setting left pointing at Geçit (a crash) would leave every
+                // A setting left pointing at TRustDPI (a crash) would leave every
                 // program without internet while nothing listens: put it back.
                 if system::proxy_is_ours() {
                     let previous = self.cfg.lock().unwrap().previous_proxy.clone();
@@ -343,7 +343,7 @@ impl Core {
             let url = self.cfg.lock().unwrap().pac_url();
             let port = self.engine.lock().unwrap().as_ref().map_or(self.cfg.lock().unwrap().port, |e| e.addr.port());
             // What to put back, on disk before anything changes: should
-            // Geçit die right after, it's still known.
+            // TRustDPI die right after, it's still known.
             if let Some(before) = system::snapshot().map_err(|e| e.to_string())? {
                 let mut cfg = self.cfg.lock().unwrap();
                 cfg.previous_proxy = Some(before);
@@ -380,7 +380,7 @@ impl Core {
         let strategy = self.live.read().unwrap().strategy;
         let mut out = String::new();
         let now = chrono_like_now();
-        let _ = writeln!(out, "Geçit {} diagnostics · {now}", env!("CARGO_PKG_VERSION"));
+        let _ = writeln!(out, "TRustDPI {} diagnostics · {now}", env!("CARGO_PKG_VERSION"));
         let _ = writeln!(out, "System: {} · {}", crate::diag::os_version(), std::env::consts::ARCH);
 
         let (isp, warp_seen) = crate::diag::isp();
@@ -405,7 +405,7 @@ impl Core {
         );
         let _ = writeln!(
             out,
-            "Geçit: {} · system proxy {} · {} · port {} · DoH {} · HTTPS upgrade {}",
+            "TRustDPI: {} · system proxy {} · {} · port {} · DoH {} · HTTPS upgrade {}",
             if self.running() { "running" } else { "stopped" },
             if self.proxy_on.load(Ordering::Relaxed) {
                 "on"
@@ -444,7 +444,7 @@ impl Core {
                 if !d.running {
                     "closed"
                 } else if d.before_gecit {
-                    "running, opened before Geçit"
+                    "running, opened before TRustDPI"
                 } else {
                     "running"
                 },
@@ -566,7 +566,7 @@ impl Core {
                 self.live.write().unwrap().https_upgrade = on;
                 self.cfg.lock().unwrap().https_upgrade = on;
                 let _ = self.cfg.lock().unwrap().save();
-                // A new PAC address and rules (all http:// through Geçit, or not).
+                // A new PAC address and rules (all http:// through TRustDPI, or not).
                 if self.proxy_on.load(Ordering::Relaxed) {
                     self.apply_system_proxy(true)?;
                 }
@@ -658,13 +658,13 @@ impl Core {
     }
 
     /// Whether `d` runs since before the proxy setting went on, and wasn't
-    /// started through Geçit.
+    /// started through TRustDPI.
     pub fn discord_before_gecit(&self, d: &system::Discord) -> bool {
         self.discord_early(d).is_some()
     }
 
     /// For a Discord that runs since before the proxy setting went on and
-    /// surely wasn't started through Geçit: how long before. None when it
+    /// surely wasn't started through TRustDPI: how long before. None when it
     /// isn't so, or when that couldn't be told.
     fn discord_early(&self, d: &system::Discord) -> Option<std::time::Duration> {
         if !self.proxy_on.load(Ordering::Relaxed) {
@@ -689,8 +689,8 @@ impl Core {
     }
 
     /// The sign-in race only: a Discord that opened at most two minutes
-    /// before Geçit applied the setting (an older one may well work, through
-    /// a Geçit that ran before; that's only shown, never closed by itself).
+    /// before TRustDPI applied the setting (an older one may well work, through
+    /// a TRustDPI that ran before; that's only shown, never closed by itself).
     pub fn discord_lost_race(&self, d: &system::Discord) -> bool {
         self.discord_early(d).is_some_and(|e| e <= std::time::Duration::from_secs(120))
     }
@@ -701,7 +701,7 @@ impl Core {
 
     /// `in_tray`: without its window, as at sign-in.
     pub fn restart_discord_as(&self, name: &str, in_tray: bool) -> Result<(), String> {
-        let port = self.engine.lock().unwrap().as_ref().map(|e| e.addr.port()).ok_or("Geçit isn't running")?;
+        let port = self.engine.lock().unwrap().as_ref().map(|e| e.addr.port()).ok_or("TRustDPI isn't running")?;
         let d = system::discord_installs().into_iter().find(|d| d.name == name).ok_or("not installed")?;
         system::restart_discord(&d, port, in_tray).map_err(|e| e.to_string())?;
         self.discord_restarted_at.store(now_ms(), Ordering::Relaxed);

@@ -1,6 +1,6 @@
-; Geçit's setup: extra steps around Tauri's NSIS installer.
+; TRustDPI's setup: extra steps around Tauri's NSIS installer.
 
-; Before installing: close any Geçit that is running, including a portable
+; Before installing: close any TRustDPI that is running, including a portable
 ; copy saved under another name ("gecit (1).exe"), which would otherwise keep
 ; the port and the new one couldn't start. The installer itself is left alone.
 !macro NSIS_HOOK_PREINSTALL
@@ -9,16 +9,16 @@
   Sleep 500
 !macroend
 
-; After installing: a Geçit closed above (a portable copy too) didn't put
+; After installing: a TRustDPI closed above (a portable copy too) didn't put
 ; Windows' proxy setting back. The new gecit.exe does it, so the internet
-; works even if Geçit isn't started after setup; started, it sets it again.
+; works even if TRustDPI isn't started after setup; started, it sets it again.
 !macro NSIS_HOOK_POSTINSTALL
   nsExec::Exec `"$INSTDIR\gecit.exe" --restore-proxy`
   Pop $0
 !macroend
 
-; Before uninstalling: close Geçit, put Windows' proxy setting back as it was
-; before Geçit, and forget "start with Windows".
+; Before uninstalling: close TRustDPI, put Windows' proxy setting back as it was
+; before TRustDPI, and forget "start with Windows".
 !macro NSIS_HOOK_PREUNINSTALL
   nsExec::Exec `taskkill /F /IM gecit.exe`
   Pop $0

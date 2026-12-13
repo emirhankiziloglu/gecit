@@ -15,7 +15,7 @@
 //! The DoH client lives on a runtime of its own for the whole run. (It used
 //! to be made on whichever runtime asked first; when that was the start-up
 //! strategy test, its runtime ended with the test, every later DoH query
-//! failed, and Geçit quietly fell back to the ISP's poisoned DNS.)
+//! failed, and TRustDPI quietly fell back to the ISP's poisoned DNS.)
 
 use std::collections::HashMap;
 use std::io;
@@ -145,9 +145,9 @@ pub fn forget() {
 // ---- The hosts file ----
 //
 // DoH never reads the hosts file, so without this a name the user (or a
-// program) pinned there would be looked up anew through Geçit: a block
+// program) pinned there would be looked up anew through TRustDPI: a block
 // (`0.0.0.0 telemetry.example`) undone, a local name lost. Its entries win,
-// as they would without Geçit.
+// as they would without TRustDPI.
 
 fn hosts_path() -> std::path::PathBuf {
     if cfg!(windows) {
@@ -212,7 +212,7 @@ pub async fn resolve(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
         return Ok(vec![SocketAddr::new(ip, port)]);
     }
     if let Some(ips) = hosts_entry(host) {
-        // Blocked there (0.0.0.0, ::): it stays blocked through Geçit too.
+        // Blocked there (0.0.0.0, ::): it stays blocked through TRustDPI too.
         // 127.0.0.1 is a local name (a developer's site, say): it connects.
         let unspecified = |ip: &IpAddr| match ip {
             IpAddr::V4(v4) => v4.is_unspecified(),

@@ -1,7 +1,7 @@
 //! Which way of sending the ClientHello gets past this connection's filter.
 //!
 //! SplitWire-Turkey runs zapret's blockcheck for this, for 2 to 50 minutes.
-//! Geçit sends a small ClientHello naming each test site, once per strategy,
+//! TRustDPI sends a small ClientHello naming each test site, once per strategy,
 //! all at the same time: a reset (or silence) means the filter caught it, a
 //! ServerHello or a TLS alert means the site answered. It takes about as long
 //! as the slowest answer, a second or two.

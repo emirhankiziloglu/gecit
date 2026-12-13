@@ -1,17 +1,17 @@
-//! Updates from the project's GitHub releases, installed from inside Geçit.
+//! Updates from the project's GitHub releases, installed from inside TRustDPI.
 //!
 //! The latest release is read from GitHub's API. When it's newer, the file
-//! for this copy is downloaded: the setup for an installed Geçit, the
+//! for this copy is downloaded: the setup for an installed TRustDPI, the
 //! portable exe for a portable one, the disk image on a Mac. It must match
 //! the SHA-256 published next to it, or it isn't used. Then:
 //!
-//! - setup: Geçit closes (the proxy setting goes back), the setup runs
-//!   silently and starts the new Geçit;
+//! - setup: TRustDPI closes (the proxy setting goes back), the setup runs
+//!   silently and starts the new TRustDPI;
 //! - portable: the exe is swapped (a running exe can be renamed, not
 //!   overwritten) and the new one started;
 //! - Mac: the app in the disk image replaces this one, and it's opened again.
 //!
-//! Downloads are made by Geçit itself, not a browser, so macOS doesn't mark
+//! Downloads are made by TRustDPI itself, not a browser, so macOS doesn't mark
 //! them as "from the internet" and opens the new version without asking.
 
 use serde::Serialize;
@@ -159,7 +159,7 @@ pub fn check() -> Result<bool, String> {
             u.view.page = found.as_ref().map(|f| f.page.clone());
             let newer = found.is_some();
             if let Some(f) = &found {
-                log::info!("update: Geçit {} is out (this is {})", f.version, current());
+                log::info!("update: TRustDPI {} is out (this is {})", f.version, current());
             }
             u.found = found;
             Ok(newer)
@@ -176,7 +176,7 @@ pub fn check() -> Result<bool, String> {
 async fn latest() -> Result<Option<Found>, String> {
     let mut request = client()?.get(format!("https://api.github.com/repos/{REPO}/releases/latest")).header("accept", "application/vnd.github+json");
     // CI's shared machines run out of GitHub's anonymous allowance; there
-    // a token is set. (Never set for people using Geçit.)
+    // a token is set. (Never set for people using TRustDPI.)
     if let Some(token) = std::env::var("GITHUB_TOKEN").ok().filter(|t| !t.is_empty()) {
         request = request.bearer_auth(token);
     }
@@ -193,7 +193,7 @@ async fn latest() -> Result<Option<Found>, String> {
     Ok(Some(Found { version, page, file, checksum }))
 }
 
-/// An update being installed (until Geçit closes for it, or it fails).
+/// An update being installed (until TRustDPI closes for it, or it fails).
 static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The new version couldn't be started: shown, and Update can be tried again.
@@ -208,7 +208,7 @@ pub fn relaunch_failed(e: &str) {
 }
 
 /// Download the newer version, check it, and put it in place. On success
-/// Geçit must close (`relaunch` runs the new one once it has).
+/// TRustDPI must close (`relaunch` runs the new one once it has).
 pub fn install() -> Result<Installed, String> {
     // One at a time: a second click mustn't write the same files.
     if BUSY.swap(true, std::sync::atomic::Ordering::SeqCst) {
@@ -229,7 +229,7 @@ pub fn install() -> Result<Installed, String> {
     r
 }
 
-/// What `install` left to do once Geçit has closed.
+/// What `install` left to do once TRustDPI has closed.
 pub struct Installed(Kind, Option<PathBuf>);
 
 fn install_inner() -> Result<Installed, String> {
@@ -238,10 +238,10 @@ fn install_inner() -> Result<Installed, String> {
     }
     let (version, file, checksum) = {
         let u = updater().lock().unwrap_or_else(|e| e.into_inner());
-        let f = u.found.as_ref().ok_or("Geçit is up to date")?;
+        let f = u.found.as_ref().ok_or("TRustDPI is up to date")?;
         (f.version.clone(), f.file.clone(), f.checksum.clone())
     };
-    let kind = kind().ok_or("this copy of Geçit can't update itself; download the new version from GitHub")?;
+    let kind = kind().ok_or("this copy of TRustDPI can't update itself; download the new version from GitHub")?;
     let (name, url) = file.ok_or_else(|| format!("the {version} release has no {}", file_name(&kind, &version)))?;
     let checksum = checksum.ok_or_else(|| format!("the {version} release has no checksum for {name}"))?;
 
@@ -393,15 +393,15 @@ fn replace_app(app: &Path, dmg: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Start the new version once this process has ended (`gui`: Geçit closes
+/// Start the new version once this process has ended (`gui`: TRustDPI closes
 /// right after). The setup is run here too, silently.
 pub fn relaunch(done: Installed) -> Result<(), String> {
     use std::process::Command;
     match done {
         Installed(Kind::Setup(_), Some(setup)) => {
-            // The setup closes any Geçit still running; wait for this one to
+            // The setup closes any TRustDPI still running; wait for this one to
             // put the proxy setting back first. /S: silent; /R: the setup
-            // starts the new Geçit when it's done (as the user, not elevated).
+            // starts the new TRustDPI when it's done (as the user, not elevated).
             let script = format!("{}; Start-Process -FilePath {} -ArgumentList '/S','/R'", wait_for_this(), ps_quote(&setup));
             hidden(Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script]))
         }
@@ -421,7 +421,7 @@ pub fn relaunch(done: Installed) -> Result<(), String> {
     }
 }
 
-/// From the console: only the setup is run (it closes a running Geçit and
+/// From the console: only the setup is run (it closes a running TRustDPI and
 /// starts the new one); a portable exe or Mac app is already replaced.
 pub fn relaunch_setup_only(done: Installed) -> Result<(), String> {
     match done {
@@ -430,7 +430,7 @@ pub fn relaunch_setup_only(done: Installed) -> Result<(), String> {
     }
 }
 
-/// PowerShell: until this Geçit has ended (it puts the proxy setting back
+/// PowerShell: until this TRustDPI has ended (it puts the proxy setting back
 /// first), at most five minutes; then a moment more.
 fn wait_for_this() -> String {
     format!("Wait-Process -Id {} -Timeout 300 -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500", std::process::id())
@@ -445,7 +445,7 @@ fn hidden(cmd: &mut std::process::Command) -> Result<(), String> {
     {
         use std::os::windows::process::CommandExt;
         // No console window. (Not DETACHED_PROCESS as well: PowerShell
-        // started that way never runs. A child outlives Geçit anyway.)
+        // started that way never runs. A child outlives TRustDPI anyway.)
         cmd.creation_flags(0x0800_0000);
     }
     // A test's "act older" mustn't reach the new version.
@@ -457,7 +457,7 @@ mod tests {
     use super::*;
 
     /// The hidden PowerShell that runs the setup (or the new portable exe)
-    /// after Geçit closes really runs.
+    /// after TRustDPI closes really runs.
     #[cfg(windows)]
     #[test]
     fn hidden_powershell_runs() {

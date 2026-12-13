@@ -196,13 +196,28 @@ export function Metric({ icon, label, value, hint }: { icon: ReactNode; label: s
   );
 }
 
-/** The gate mark (two posts and an arch), as in the app icon. */
+/** The TRustDPI mark: a T whose crossbar runs on into an arrow (a way
+ * through), as in the app icon (assets/trustdpi.svg). */
 export function Logo({ size = 32 }: { size?: number }) {
   return (
     <Box component="svg" viewBox="0 0 64 64" sx={{ width: size, height: size, flexShrink: 0, display: 'block' }} aria-hidden>
-      <rect width="64" height="64" rx="16" fill="#D9432E" />
-      <path d="M14.5 50V30a17.5 17.5 0 0 1 35 0v20" fill="none" stroke="#fff" strokeWidth="7" strokeLinejoin="round" />
-      <rect x="10" y="48" width="44" height="4.5" rx="2.25" fill="#fff" />
+      <rect width="64" height="64" rx="16" fill="#DD6538" />
+      <path d="M13 22H47" fill="none" stroke="#fff" strokeWidth="7" strokeLinecap="round" />
+      <path d="M40 14.5L48.5 22L40 29.5" fill="none" stroke="#fff" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M26 22V50" fill="none" stroke="#fff" strokeWidth="7" strokeLinecap="round" />
     </Box>
+  );
+}
+
+/** The wordmark: "Rust" in the brand colour, T and DPI in the text colour. */
+export function Wordmark({ size = 17 }: { size?: number }) {
+  return (
+    <Typography component="span" sx={{ fontWeight: 800, fontSize: size, letterSpacing: '-0.01em', lineHeight: 1.1 }}>
+      T
+      <Box component="span" sx={{ color: 'brand.main' }}>
+        Rust
+      </Box>
+      DPI
+    </Typography>
   );
 }

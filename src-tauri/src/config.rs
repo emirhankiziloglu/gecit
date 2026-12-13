@@ -1,10 +1,10 @@
-//! Geçit's settings: `%APPDATA%\Gecit\config.json`.
+//! TRustDPI's settings: `%APPDATA%\Gecit\config.json`.
 
 use crate::engine::desync::Strategy;
 use crate::system::ProxySetting;
 use std::path::PathBuf;
 
-/// Sites blocked in Turkey that Geçit's way gets past (SNI filtering).
+/// Sites blocked in Turkey that TRustDPI's way gets past (SNI filtering).
 pub const DEFAULT_DOMAINS: &[&str] = &[
     // Discord
     "discord.com",
@@ -36,30 +36,30 @@ pub struct Config {
     pub strategy: Strategy,
     /// Test the strategies at every start and use the best one.
     pub auto_strategy: bool,
-    /// Point Windows' proxy setting at Geçit's PAC file while Geçit runs.
+    /// Point Windows' proxy setting at TRustDPI's PAC file while TRustDPI runs.
     pub system_proxy: bool,
     /// Look names up over DNS over HTTPS.
     pub doh: bool,
     /// Fetch `http://` downloads over HTTPS (Türk Telekom slows plain HTTP).
     pub https_upgrade: bool,
-    /// Every site through Geçit (true), or only `domains`.
+    /// Every site through TRustDPI (true), or only `domains`.
     pub route_all: bool,
     pub domains: Vec<String>,
-    /// Sites that never go through Geçit (a bank, a work VPN's names, a
+    /// Sites that never go through TRustDPI (a bank, a work VPN's names, a
     /// program that misbehaves through it), in either mode.
     pub excluded: Vec<String>,
     /// "tr" or "en"; none: from Windows' language and region.
     pub language: Option<String>,
     /// "system", "light" or "dark".
     pub theme: String,
-    /// Closing the window keeps Geçit running in the notification area.
+    /// Closing the window keeps TRustDPI running in the notification area.
     pub close_to_tray: bool,
     /// Look for a newer version on GitHub at start and twice a day.
     pub auto_update: bool,
-    /// At sign-in, a Discord that started before Geçit (so without it) is
-    /// restarted through Geçit.
+    /// At sign-in, a Discord that started before TRustDPI (so without it) is
+    /// restarted through TRustDPI.
     pub restart_discord_at_start: bool,
-    /// Windows' proxy setting before Geçit changed it (put back on exit).
+    /// Windows' proxy setting before TRustDPI changed it (put back on exit).
     pub previous_proxy: Option<ProxySetting>,
 }
 

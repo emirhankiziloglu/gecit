@@ -8,7 +8,7 @@ import { IconBox, StatusBadge } from './kit';
 
 /** Cloudflare WARP, the whole PC's traffic in an encrypted tunnel: for
  * programs that ignore Windows' proxy setting (game launchers), voice chat,
- * and throttled downloads. Geçit drives the WARP client already installed. */
+ * and throttled downloads. TRustDPI drives the WARP client already installed. */
 export default function WarpCard() {
   const t = useT();
   const notify = useNotify();
@@ -65,12 +65,12 @@ export default function WarpCard() {
             <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.25 }}>
               {warp && !warp.installed
                 ? t(
-                    'Cloudflare’in ücretsiz WARP uygulaması bilgisayarındaki tüm trafiği şifreli bir tünelden geçirir. Kurarsan Geçit onu buradan tek tıkla açıp kapatabilir.',
-                    'Cloudflare’s free WARP app sends all your computer’s traffic through an encrypted tunnel. Once it’s installed, Geçit can turn it on and off from here.',
+                    'Cloudflare’in ücretsiz WARP uygulaması bilgisayarındaki tüm trafiği şifreli bir tünelden geçirir. Kurarsan TRustDPI onu buradan tek tıkla açıp kapatabilir.',
+                    'Cloudflare’s free WARP app sends all your computer’s traffic through an encrypted tunnel. Once it’s installed, TRustDPI can turn it on and off from here.',
                   )
                 : t(
-                    'Bilgisayarın tüm trafiği Cloudflare’den şifreli geçer: proxy ayarına uymayan oyunlar ve başlatıcılar, sesli sohbet, Geçit’in açamadığı siteler için. Ping biraz artabilir; oyunda gerekmiyorsa kapalı tut.',
-                    'All your computer’s traffic goes through Cloudflare, encrypted: for games and launchers that ignore the proxy setting, voice chat, and sites Geçit can’t open. Ping may rise a little; keep it off in games that don’t need it.',
+                    'Bilgisayarın tüm trafiği Cloudflare’den şifreli geçer: proxy ayarına uymayan oyunlar ve başlatıcılar, sesli sohbet, TRustDPI’ın açamadığı siteler için. Ping biraz artabilir; oyunda gerekmiyorsa kapalı tut.',
+                    'All your computer’s traffic goes through Cloudflare, encrypted: for games and launchers that ignore the proxy setting, voice chat, and sites TRustDPI can’t open. Ping may rise a little; keep it off in games that don’t need it.',
                   )}
             </Typography>
           </Box>

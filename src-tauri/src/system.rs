@@ -1,11 +1,11 @@
 //! The operating system's side, all per user:
 //!
 //! - the proxy setting: the system's "automatic proxy configuration" pointed
-//!   at Geçit's PAC file, so browsers and Discord send only the listed sites
-//!   through Geçit (Windows: WinINet; macOS: networksetup);
-//! - starting Discord with Geçit as its proxy;
+//!   at TRustDPI's PAC file, so browsers and Discord send only the listed sites
+//!   through TRustDPI (Windows: WinINet; macOS: networksetup);
+//! - starting Discord with TRustDPI as its proxy;
 //! - Cloudflare WARP, through its own warp-cli;
-//! - starting Geçit at sign-in (Windows: the Run key; macOS: a LaunchAgent).
+//! - starting TRustDPI at sign-in (Windows: the Run key; macOS: a LaunchAgent).
 
 /// A program's output, or an error if it hasn't finished in `limit` (it's
 /// ended then): warp-cli can hang when its service doesn't answer.
@@ -79,7 +79,7 @@ mod imp {
         pub bypass: Option<String>,
     }
 
-    /// Local addresses never go through Geçit's manual proxy.
+    /// Local addresses never go through TRustDPI's manual proxy.
     const BYPASS: &str = "<local>;localhost;127.*;10.*;172.16.*;172.17.*;172.18.*;172.19.*;172.2*;172.30.*;172.31.*;192.168.*;169.254.*";
 
     unsafe fn read_str(p: windows_sys::core::PWSTR) -> Option<String> {
@@ -158,17 +158,17 @@ mod imp {
         Ok(())
     }
 
-    /// Whether a setup script address is Geçit's.
+    /// Whether a setup script address is TRustDPI's.
     pub fn is_ours(script: &str) -> bool {
         script.starts_with("http://127.0.0.1:") && script.contains("/gecit.pac")
     }
 
-    /// Point Windows at `script`, and its manual proxy at `server` (Geçit):
+    /// Point Windows at `script`, and its manual proxy at `server` (TRustDPI):
     /// browsers and most apps follow the script (only the listed sites go
-    /// through Geçit), while programs that only read the manual proxy, such
-    /// as Discord's updater, go through Geçit for everything but local
+    /// through TRustDPI), while programs that only read the manual proxy, such
+    /// as Discord's updater, go through TRustDPI for everything but local
     /// addresses. Returns the setting it replaced, unless that was already
-    /// Geçit's.
+    /// TRustDPI's.
     pub fn use_script(script: &str, server: &str) -> io::Result<Option<ProxySetting>> {
         let before = proxy_setting()?;
         let ours = before.script.as_deref().is_some_and(is_ours) && before.flags & PROXY_TYPE_AUTO_PROXY_URL != 0;
@@ -178,7 +178,7 @@ mod imp {
     }
 
     /// Undo [`use_script`]: back to `previous`, or to no setup script. Does
-    /// nothing when the setting isn't Geçit's any more (changed meanwhile).
+    /// nothing when the setting isn't TRustDPI's any more (changed meanwhile).
     pub fn stop_using_script(previous: Option<&ProxySetting>) -> io::Result<()> {
         let now = proxy_setting()?;
         if !now.script.as_deref().is_some_and(is_ours) {
@@ -193,23 +193,23 @@ mod imp {
         Ok(())
     }
 
-    /// The setting as it is now, unless it's already Geçit's: what to put
-    /// back later, saved before Geçit changes it.
+    /// The setting as it is now, unless it's already TRustDPI's: what to put
+    /// back later, saved before TRustDPI changes it.
     pub fn snapshot() -> io::Result<Option<ProxySetting>> {
         let now = proxy_setting()?;
         Ok((!now.script.as_deref().is_some_and(is_ours)).then_some(now))
     }
 
-    /// Whether the setting points at Geçit now.
+    /// Whether the setting points at TRustDPI now.
     pub fn proxy_is_ours() -> bool {
         proxy_setting().is_ok_and(|s| s.script.as_deref().is_some_and(is_ours))
     }
 
-    // ---- When Geçit doesn't close the usual way ----
+    // ---- When TRustDPI doesn't close the usual way ----
     //
-    // Windows' setting outlives Geçit. Should Geçit crash or be ended from
+    // Windows' setting outlives TRustDPI. Should TRustDPI crash or be ended from
     // Task Manager, programs would be left asking a proxy that isn't there
-    // (the manual one has no fallback): no internet. A small second Geçit
+    // (the manual one has no fallback): no internet. A small second TRustDPI
     // (`--guard`) waits for the first to end and puts the setting back if
     // that didn't happen; for a power cut, a RunOnce entry does it at the
     // next sign-in.
@@ -217,8 +217,8 @@ mod imp {
     const RUN_ONCE: &str = r"Software\Microsoft\Windows\CurrentVersion\RunOnce";
     const RUN_ONCE_VALUE: &str = "GecitProxy";
 
-    /// While the setting is Geçit's: put it back at the next sign-in, should
-    /// Windows go down without Geçit closing.
+    /// While the setting is TRustDPI's: put it back at the next sign-in, should
+    /// Windows go down without TRustDPI closing.
     pub fn set_restore_at_sign_in(on: bool) {
         let Ok((key, _)) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(RUN_ONCE) else { return };
         if on {
@@ -280,7 +280,7 @@ mod imp {
         cmd.creation_flags(CREATE_NO_WINDOW)
     }
 
-    /// Close Discord (all its processes) and start it again with Geçit as its
+    /// Close Discord (all its processes) and start it again with TRustDPI as its
     /// proxy: Chromium's `--proxy-server` for the app, and the proxy
     /// variables for its updater. `in_tray`: as Discord starts at sign-in,
     /// without its window.
@@ -344,8 +344,8 @@ mod imp {
         oldest
     }
 
-    /// Whether a running `exe` was started with Geçit as its proxy (by
-    /// "Restart with Geçit": `--proxy-server` on its command line). None:
+    /// Whether a running `exe` was started with TRustDPI as its proxy (by
+    /// "Restart with TRustDPI": `--proxy-server` on its command line). None:
     /// couldn't tell (then nothing is done about it).
     pub fn started_with_proxy(exe: &str) -> Option<bool> {
         // A failing query must fail (exit 1), not count nothing.
@@ -410,7 +410,7 @@ mod imp {
     // ---- The title bar ----
 
     /// Windows' own title bar (its minimize, maximize and close buttons and
-    /// Snap layouts stay Windows'), coloured like Geçit's window: the frame
+    /// Snap layouts stay Windows'), coloured like TRustDPI's window: the frame
     /// colour behind the sidebar, and its text. Windows 11 draws the colours;
     /// Windows 10 keeps its own and only takes the dark mode.
     pub fn tint_title_bar(hwnd: *mut core::ffi::c_void, dark: bool) {
@@ -462,7 +462,7 @@ mod imp {
     use std::path::PathBuf;
     use std::process::Command;
 
-    /// The proxy setting before Geçit, per network service (Wi-Fi, Ethernet,
+    /// The proxy setting before TRustDPI, per network service (Wi-Fi, Ethernet,
     /// a VPN…: each has its own). `flags`/`script` are the first service's,
     /// as older versions saved them.
     #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -556,14 +556,14 @@ mod imp {
         Ok((!before.services.iter().any(service_is_ours)).then_some(before))
     }
 
-    /// Each service that still points at Geçit goes back to how it was (from
+    /// Each service that still points at TRustDPI goes back to how it was (from
     /// `previous`, per service); one changed meanwhile is left alone.
     pub fn stop_using_script(previous: Option<&ProxySetting>) -> io::Result<()> {
         let now = proxy_setting()?;
         let lines: Vec<String> = now
             .services
             .iter()
-            // Only services still on Geçit's script: one turned off meanwhile stays off.
+            // Only services still on TRustDPI's script: one turned off meanwhile stays off.
             .filter(|s| service_is_ours(s))
             .flat_map(|s| {
                 let saved = previous.and_then(|p| {
@@ -609,7 +609,7 @@ mod imp {
         false
     }
 
-    /// Quit Discord and open it again with Geçit as its proxy (`in_tray`:
+    /// Quit Discord and open it again with TRustDPI as its proxy (`in_tray`:
     /// in the background, as at login).
     pub fn restart_discord(d: &Discord, port: u16, in_tray: bool) -> io::Result<()> {
         let _ = Command::new("/usr/bin/pkill").args(["-x", d.exe]).output();
@@ -622,8 +622,8 @@ mod imp {
         Ok(())
     }
 
-    // Not looked into on macOS yet: a Discord opened before Geçit is left
-    // to "Restart with Geçit" by hand there.
+    // Not looked into on macOS yet: a Discord opened before TRustDPI is left
+    // to "Restart with TRustDPI" by hand there.
     pub fn oldest_start(_: &str) -> Option<std::time::SystemTime> {
         None
     }
@@ -682,7 +682,7 @@ mod imp {
     }
 
     // macOS falls back to a direct connection when the setup script can't
-    // be fetched, so a Geçit that's gone doesn't cut the internet there.
+    // be fetched, so a TRustDPI that's gone doesn't cut the internet there.
     pub fn set_restore_at_sign_in(_: bool) {}
     pub fn start_guard() {}
     pub fn wait_for_exit(_: u32) {}

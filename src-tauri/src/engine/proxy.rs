@@ -1,11 +1,11 @@
-//! Geçit's proxy on 127.0.0.1: SOCKS5 and HTTP (CONNECT, and plain
+//! TRustDPI's proxy on 127.0.0.1: SOCKS5 and HTTP (CONNECT, and plain
 //! requests) on one port, told apart by the first byte. It also serves the
 //! PAC file Windows' proxy setting points at (`/gecit.pac`).
 //!
 //! For each connection: the name is looked up over DNS over HTTPS, the
 //! server is connected, and the connection's ClientHello is sent the way the
 //! chosen [`Strategy`] says. Everything after that is passed along
-//! untouched: the TLS itself is still between the app and the site, Geçit
+//! untouched: the TLS itself is still between the app and the site, TRustDPI
 //! can't read it.
 
 use super::{doh, tls, Live, Stats, Strategy};
@@ -59,7 +59,7 @@ async fn socks5(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats
     let (host, port) = tokio::time::timeout(HANDSHAKE_TIMEOUT, socks5_request(&mut client)).await.map_err(|_| bad("SOCKS5: handshake timed out"))??;
     if is_self(&host, port, &live) {
         socks_reply(&mut client, REFUSED).await?;
-        return Err(bad("SOCKS5: a connection to Geçit itself"));
+        return Err(bad("SOCKS5: a connection to TRustDPI itself"));
     }
     let upstream = match connect(&host, port, &stats, 0, &live).await {
         Ok(u) => u,
@@ -198,12 +198,12 @@ async fn http(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats>)
             return respond(&mut client, "400 Bad Request", "text/plain", "bad CONNECT target\n").await;
         };
         if is_self(&host, port, &live) {
-            return respond(&mut client, "508 Loop Detected", "text/plain", "Geçit: that's Geçit itself\n").await;
+            return respond(&mut client, "508 Loop Detected", "text/plain", "TRustDPI: that's TRustDPI itself\n").await;
         }
         let upstream = match connect(&host, port, &stats, 0, &live).await {
             Ok(u) => u,
             Err(e) => {
-                let _ = respond(&mut client, "502 Bad Gateway", "text/plain", &format!("Geçit couldn't reach {host}:{port}: {e}\n")).await;
+                let _ = respond(&mut client, "502 Bad Gateway", "text/plain", &format!("TRustDPI couldn't reach {host}:{port}: {e}\n")).await;
                 return Err(e);
             }
         };
@@ -216,7 +216,7 @@ async fn http(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats>)
     // 127.0.0.1 (DNS rebinding) mustn't read the site lists.
     if target.starts_with('/') {
         if !local_host_header(&head) {
-            return respond(&mut client, "403 Forbidden", "text/plain", "Geçit: forbidden\n").await;
+            return respond(&mut client, "403 Forbidden", "text/plain", "TRustDPI: forbidden\n").await;
         }
         let (port, pac) = {
             let l = live.read().unwrap_or_else(|e| e.into_inner());
@@ -225,7 +225,7 @@ async fn http(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats>)
         return if target.starts_with("/gecit.pac") || target.starts_with("/proxy.pac") {
             respond(&mut client, "200 OK", "application/x-ns-proxy-autoconfig", &pac).await
         } else {
-            let body = format!("Geçit {} is running. SOCKS5 and HTTP proxy: 127.0.0.1:{port}\n", env!("CARGO_PKG_VERSION"));
+            let body = format!("TRustDPI {} is running. SOCKS5 and HTTP proxy: 127.0.0.1:{port}\n", env!("CARGO_PKG_VERSION"));
             respond(&mut client, "200 OK", "text/plain; charset=utf-8", &body).await
         };
     }
@@ -233,14 +233,14 @@ async fn http(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats>)
     // A plain http:// request in absolute form, which servers accept as it is
     // (RFC 9112 §3.2.2): passed along whole.
     let Some(after_scheme) = target.strip_prefix("http://") else {
-        return respond(&mut client, "400 Bad Request", "text/plain", "Geçit: unsupported request\n").await;
+        return respond(&mut client, "400 Bad Request", "text/plain", "TRustDPI: unsupported request\n").await;
     };
     let authority = after_scheme.split(['/', '?', '#']).next().unwrap_or_default();
     let Some((host, port)) = split_authority(authority, 80) else {
         return respond(&mut client, "400 Bad Request", "text/plain", "bad request target\n").await;
     };
     if is_self(&host, port, &live) {
-        return respond(&mut client, "508 Loop Detected", "text/plain", "Geçit: that's Geçit itself\n").await;
+        return respond(&mut client, "508 Loop Detected", "text/plain", "TRustDPI: that's TRustDPI itself\n").await;
     }
     // A download over HTTPS instead, when the server can.
     let (upgrade, strategy, excluded) = {
@@ -260,7 +260,7 @@ async fn http(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats>)
     let mut upstream = match connect(&host, port, &stats, 0, &live).await {
         Ok(u) => u,
         Err(e) => {
-            let _ = respond(&mut client, "502 Bad Gateway", "text/plain", &format!("Geçit couldn't reach {host}:{port}: {e}\n")).await;
+            let _ = respond(&mut client, "502 Bad Gateway", "text/plain", &format!("TRustDPI couldn't reach {host}:{port}: {e}\n")).await;
             return Err(e);
         }
     };
@@ -347,7 +347,7 @@ async fn connect(host: &str, port: u16, stats: &Stats, turn: usize, live: &Arc<R
         note_failure(host, e);
     })?;
     // A name pointing at this PC or the home network: a website could use
-    // that to reach the modem's page through Geçit, past the browser's
+    // that to reach the modem's page through TRustDPI, past the browser's
     // guard against it. Asked for by address, or excluded by the user, fine.
     let literal = host.trim_start_matches('[').trim_end_matches(']').parse::<std::net::IpAddr>().is_ok();
     // A name the user pinned in the hosts file is theirs to point anywhere.
@@ -357,7 +357,7 @@ async fn connect(host: &str, port: u16, stats: &Stats, turn: usize, live: &Arc<R
         if addrs.is_empty() && before > 0 {
             stats.failed.fetch_add(1, Ordering::Relaxed);
             note_failure(host, &io::Error::other("points at a local network address; refused"));
-            return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("{host} points at a local network address; add it to Geçit's “Keep out of Geçit” list to open it")));
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("{host} points at a local network address; add it to TRustDPI's “Keep out of TRustDPI” list to open it")));
         }
     }
     let mut last = None;
@@ -444,7 +444,7 @@ async fn relay(mut client: TcpStream, mut upstream: TcpStream, mut first: Vec<u8
         };
         let (hello, rest) = first.split_at(want);
         if excluded {
-            // Kept out of Geçit by the user, yet sent here (a program using
+            // Kept out of TRustDPI by the user, yet sent here (a program using
             // the manual proxy): passed along untouched.
             upstream.write_all(&first).await?;
             return pipe(client, upstream).await;

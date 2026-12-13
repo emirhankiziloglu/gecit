@@ -22,18 +22,18 @@ use std::time::Duration;
 pub struct Live {
     pub port: u16,
     pub strategy: Strategy,
-    /// The sites the PAC file sends through Geçit.
+    /// The sites the PAC file sends through TRustDPI.
     pub domains: Vec<String>,
-    /// Sites that go directly, never through Geçit.
+    /// Sites that go directly, never through TRustDPI.
     pub excluded: Vec<String>,
     /// Fetch `http://` downloads over HTTPS (see [`upgrade`]).
     pub https_upgrade: bool,
-    /// The PAC file sends every site through Geçit, not only the listed ones.
+    /// The PAC file sends every site through TRustDPI, not only the listed ones.
     pub route_all: bool,
 }
 
 impl Live {
-    /// Whether `host` is one of the sites Geçit is for (a listed site or a
+    /// Whether `host` is one of the sites TRustDPI is for (a listed site or a
     /// subdomain of one), rather than any other site that reaches it (all
     /// sites mode, or programs that use the manual proxy for everything).
     pub fn listed(&self, host: &str) -> bool {
@@ -169,18 +169,18 @@ pub fn normalize_domain(line: &str) -> Option<String> {
     (!d.is_empty() && d.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.')).then_some(d)
 }
 
-/// Local addresses (this PC, the home network) never go through Geçit.
+/// Local addresses (this PC, the home network) never go through TRustDPI.
 const PAC_LOCAL: &str = r#"  if (isPlainHostName(host) || host === "localhost" || shExpMatch(host, "*.local")
       || shExpMatch(host, "127.*") || shExpMatch(host, "10.*") || shExpMatch(host, "192.168.*") || shExpMatch(host, "169.254.*")
       || shExpMatch(host, "172.1[6-9].*") || shExpMatch(host, "172.2?.*") || shExpMatch(host, "172.3[01].*")) return "DIRECT";
 "#;
 
-/// The PAC file. `all`: every site goes through Geçit (local addresses
+/// The PAC file. `all`: every site goes through TRustDPI (local addresses
 /// aside), as SplitWire's ByeDPI tunnel did; the split ClientHello is valid
 /// TLS, so sites that aren't blocked open as before. Otherwise only the
 /// listed sites (and their subdomains) do, plus every `http://` address when
 /// `http_too` (to be fetched over HTTPS). Either way an address goes directly
-/// when Geçit isn't running.
+/// when TRustDPI isn't running.
 pub fn pac(port: u16, domains: &[String], excluded: &[String], http_too: bool, all: bool) -> String {
     let via = format!("PROXY 127.0.0.1:{port}; DIRECT");
     let mut body = String::from("  host = host.toLowerCase().replace(/\\.$/, \"\");\n");
@@ -199,7 +199,7 @@ pub fn pac(port: u16, domains: &[String], excluded: &[String], http_too: bool, a
         body.push_str(&format!("  var sites = [{list}];\n  for (var i = 0; i < sites.length; i++) {{\n    if (host === sites[i] || dnsDomainIs(host, \".\" + sites[i])) return \"{via}\";\n  }}\n  return \"DIRECT\";\n"));
     }
     let scope = if all { "every site goes through" } else { "only the listed sites go through" };
-    format!("// Geçit {}: {scope} 127.0.0.1:{port}; local addresses go directly.\nfunction FindProxyForURL(url, host) {{\n{body}}}\n", env!("CARGO_PKG_VERSION"))
+    format!("// TRustDPI {}: {scope} 127.0.0.1:{port}; local addresses go directly.\nfunction FindProxyForURL(url, host) {{\n{body}}}\n", env!("CARGO_PKG_VERSION"))
 }
 
 #[cfg(test)]

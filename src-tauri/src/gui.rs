@@ -30,7 +30,7 @@ fn refresh_tray_now(app: &AppHandle) {
     let warp = crate::system::warp_status();
     let _ = tray.warp.set_enabled(warp.installed);
     let _ = tray.warp.set_text(if warp.connected { t("WARP'ı kes", "Disconnect WARP") } else { t("WARP'a bağlan", "Connect WARP") });
-    let _ = tray.icon.set_tooltip(Some(if running { t("Geçit — çalışıyor", "Geçit — running") } else { t("Geçit — durduruldu", "Geçit — stopped") }));
+    let _ = tray.icon.set_tooltip(Some(if running { t("TRustDPI — çalışıyor", "TRustDPI — running") } else { t("TRustDPI — durduruldu", "TRustDPI — stopped") }));
 }
 
 fn show_window(app: &AppHandle) {
@@ -174,7 +174,7 @@ fn install_update(app: AppHandle) {
         match crate::update::relaunch(done) {
             Ok(()) => {
                 log::info!("update: closing for the new version");
-                // Long enough to read "Installing; Geçit will reopen…".
+                // Long enough to read "Installing; TRustDPI will reopen…".
                 std::thread::sleep(std::time::Duration::from_millis(1200));
                 app.exit(0);
             }
@@ -183,10 +183,10 @@ fn install_update(app: AppHandle) {
     });
 }
 
-/// At sign-in Discord's own autostart and Geçit's race; a Discord that
+/// At sign-in Discord's own autostart and TRustDPI's race; a Discord that
 /// started first never read the proxy setting and stays stuck ("checking for
-/// updates"). For the first minute and a half after Geçit starts this way,
-/// such a Discord is restarted through Geçit, in the tray as it was.
+/// updates"). For the first minute and a half after TRustDPI starts this way,
+/// such a Discord is restarted through TRustDPI, in the tray as it was.
 fn restart_early_discord(app: AppHandle, core: Arc<Core>) {
     std::thread::spawn(move || {
         // Per edition: restarted, or how many tries failed (two at most).
@@ -204,11 +204,11 @@ fn restart_early_discord(app: AppHandle, core: Arc<Core>) {
                 match core.restart_discord_as(d.name, true) {
                     Ok(()) => {
                         *n = 2;
-                        log::info!("{} started before Geçit at sign-in; restarted through Geçit", d.name);
+                        log::info!("{} started before TRustDPI at sign-in; restarted through TRustDPI", d.name);
                     }
                     Err(e) => {
                         *n += 1;
-                        log::warn!("{}: couldn't restart through Geçit: {e}", d.name);
+                        log::warn!("{}: couldn't restart through TRustDPI: {e}", d.name);
                     }
                 }
             }
@@ -220,7 +220,7 @@ fn restart_early_discord(app: AppHandle, core: Arc<Core>) {
 /// Notices the PC moving to another network: every 3 s the route to the
 /// internet is looked at (a socket call, nothing sent); a change that holds
 /// for two looks in a row (6 s, so a blip or a network still coming up
-/// doesn't count) has Geçit test the methods again. Going offline isn't a
+/// doesn't count) has TRustDPI test the methods again. Going offline isn't a
 /// change by itself; coming back on a different network is.
 fn watch_network(core: Arc<Core>) {
     std::thread::spawn(move || {
@@ -292,13 +292,13 @@ pub fn run(minimized: bool) {
             diagnostics
         ])
         .setup(move |app| {
-            let show = MenuItem::with_id(app, "show", t("Geçit'i aç", "Open Geçit"), true, None::<&str>)?;
+            let show = MenuItem::with_id(app, "show", t("TRustDPI'ı aç", "Open TRustDPI"), true, None::<&str>)?;
             let toggle = MenuItem::with_id(app, "toggle", t("Durdur", "Stop"), true, None::<&str>)?;
             let warp = MenuItem::with_id(app, "warp", t("WARP'a bağlan", "Connect WARP"), true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", t("Çıkış", "Quit"), true, None::<&str>)?;
             let sep = PredefinedMenuItem::separator(app)?;
             let menu = Menu::with_items(app, &[&show, &toggle, &warp, &sep, &quit])?;
-            let mut builder = TrayIconBuilder::with_id("gecit").menu(&menu).show_menu_on_left_click(false).tooltip("Geçit");
+            let mut builder = TrayIconBuilder::with_id("gecit").menu(&menu).show_menu_on_left_click(false).tooltip("TRustDPI");
             if let Some(icon) = app.default_window_icon() {
                 builder = builder.icon(icon.clone());
             }
@@ -339,7 +339,7 @@ pub fn run(minimized: bool) {
                 .build(app)?;
             app.manage(Tray { toggle, warp, icon });
 
-            // Only now, as the one running Geçit: a second start (which just
+            // Only now, as the one running TRustDPI: a second start (which just
             // brings this window forward) mustn't delete an update under way.
             crate::update::clean_up();
             crate::system::start_guard();

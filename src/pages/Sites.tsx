@@ -56,7 +56,7 @@ export default function Sites({ state, refresh, go }: PageProps) {
   const setMode = async (all: boolean) => {
     try {
       await api.set('route_all', all);
-      notify(all ? t('Artık her site Geçit’ten geçiyor', 'Every site now goes through Geçit') : t('Artık yalnızca listedeki siteler Geçit’ten geçiyor', 'Only the sites on the list go through Geçit now'));
+      notify(all ? t('Artık her site TRustDPI’dan geçiyor', 'Every site now goes through TRustDPI') : t('Artık yalnızca listedeki siteler TRustDPI’dan geçiyor', 'Only the sites on the list go through TRustDPI now'));
     } catch (e) {
       notify(String(e), 'error');
     }
@@ -67,7 +67,7 @@ export default function Sites({ state, refresh, go }: PageProps) {
     <>
       <PageHeader
         title={t('Siteler', 'Sites')}
-        subtitle={t('Bir siteyi dene, hangi sitelerin Geçit’ten geçeceğini seç.', 'Try a site, and choose which sites go through Geçit.')}
+        subtitle={t('Bir siteyi dene, hangi sitelerin TRustDPI’dan geçeceğini seç.', 'Try a site, and choose which sites go through TRustDPI.')}
       />
 
       <Stack sx={{ gap: 3 }}>
@@ -75,9 +75,9 @@ export default function Sites({ state, refresh, go }: PageProps) {
 
         <Card>
           <Box sx={{ px: 3, pt: 3, pb: 1.5 }}>
-            <Typography variant="h6">{t('Hangi siteler Geçit’ten geçsin?', 'Which sites go through Geçit?')}</Typography>
+            <Typography variant="h6">{t('Hangi siteler TRustDPI’dan geçsin?', 'Which sites go through TRustDPI?')}</Typography>
           </Box>
-          <Box role="radiogroup" aria-label={t('Hangi siteler Geçit’ten geçsin?', 'Which sites go through Geçit?')}>
+          <Box role="radiogroup" aria-label={t('Hangi siteler TRustDPI’dan geçsin?', 'Which sites go through TRustDPI?')}>
             {[
               {
                 all: true,
@@ -88,8 +88,8 @@ export default function Sites({ state, refresh, go }: PageProps) {
                 all: false,
                 title: t('Yalnızca seçtiğim siteler', 'Only the sites I choose'),
                 desc: state.https_upgrade
-                  ? t('Geri kalan siteler doğrudan bağlanır; yalnızca şifresiz http:// adresleri, HTTPS’e yükseltilmek için Geçit’ten geçer.', 'Other sites connect directly; only unencrypted http:// addresses go through Geçit, to be upgraded to HTTPS.')
-                  : t('Geri kalan her şey Geçit’e hiç uğramadan bağlanır.', 'Everything else connects without going near Geçit.'),
+                  ? t('Geri kalan siteler doğrudan bağlanır; yalnızca şifresiz http:// adresleri, HTTPS’e yükseltilmek için TRustDPI’dan geçer.', 'Other sites connect directly; only unencrypted http:// addresses go through TRustDPI, to be upgraded to HTTPS.')
+                  : t('Geri kalan her şey TRustDPI’a hiç uğramadan bağlanır.', 'Everything else connects without going near TRustDPI.'),
               },
             ].map((o) => {
               const selected = state.route_all === o.all;
@@ -128,18 +128,18 @@ export default function Sites({ state, refresh, go }: PageProps) {
 
         {state.route_all ? (
           <DomainList
-            title={t('Geçit’ten geçmesin', 'Keep out of Geçit')}
+            title={t('TRustDPI’dan geçmesin', 'Keep out of TRustDPI')}
             description={t(
-              'Bankan, iş VPN’inin adresleri ya da Geçit’ten geçince sorun çıkaran bir site: bunlar her zaman doğrudan bağlanır.',
-              'Your bank, your work VPN’s addresses, or a site that misbehaves through Geçit: these always connect directly.',
+              'Bankan, iş VPN’inin adresleri ya da TRustDPI’dan geçince sorun çıkaran bir site: bunlar her zaman doğrudan bağlanır.',
+              'Your bank, your work VPN’s addresses, or a site that misbehaves through TRustDPI: these always connect directly.',
             )}
             items={state.excluded}
-            empty={t('İstisna yok; her site Geçit’ten geçiyor.', 'No exceptions: every site goes through Geçit.')}
+            empty={t('İstisna yok; her site TRustDPI’dan geçiyor.', 'No exceptions: every site goes through TRustDPI.')}
             onSave={(list, msg) => save('excluded', list, msg)}
           />
         ) : (
           <>
-            <Section title={t('Hazır listeler', 'Presets')} description={t('Türkiye’de engellenen ve Geçit’in aşabildiği servisler.', 'Services blocked in Turkey that Geçit can get past.')}>
+            <Section title={t('Hazır listeler', 'Presets')} description={t('Türkiye’de engellenen ve TRustDPI’ın aşabildiği servisler.', 'Services blocked in Turkey that TRustDPI can get past.')}>
               {GROUPS.map((g, i) => {
                 const listed = g.domains.filter((d) => state.domains.includes(d)).length;
                 const on = listed === g.domains.length;
@@ -163,9 +163,9 @@ export default function Sites({ state, refresh, go }: PageProps) {
             </Section>
             <DomainList
               title={t('Seçtiğin siteler', 'Your sites')}
-              description={t('Bu siteler ve alt alan adları Geçit’ten geçer.', 'These sites and their subdomains go through Geçit.')}
+              description={t('Bu siteler ve alt alan adları TRustDPI’dan geçer.', 'These sites and their subdomains go through TRustDPI.')}
               items={state.domains}
-              empty={t('Liste boş: hiçbir site Geçit’ten geçmiyor. Yukarıdan Discord’u aç ya da bir site ekle.', 'The list is empty: no site goes through Geçit. Turn on Discord above or add a site.')}
+              empty={t('Liste boş: hiçbir site TRustDPI’dan geçmiyor. Yukarıdan Discord’u aç ya da bir site ekle.', 'The list is empty: no site goes through TRustDPI. Turn on Discord above or add a site.')}
               tag={(d) => GROUPS.find((g) => g.domains.includes(d))?.name}
               onSave={(list, msg) => save('domains', list, msg)}
               reset={() => save('domains', state.default_domains, t('Varsayılan liste geri yüklendi', 'Default list restored'))}
@@ -231,7 +231,7 @@ function SiteTester({
     } else if (result.works.length === 0) {
       verdict = {
         status: 'danger',
-        title: t('Geçit bu siteyi açamadı', 'Geçit couldn’t open this site'),
+        title: t('TRustDPI bu siteyi açamadı', 'TRustDPI couldn’t open this site'),
         text:
           result.direct === 'offline'
             ? t('Siteye hiç bağlanılamadı: kapalı olabilir ya da adresleri engelli olabilir. WARP deneyebilirsin.', 'No connection at all: it may be down, or its addresses may be blocked. Try WARP.')
@@ -248,7 +248,7 @@ function SiteTester({
       const rule = state.excluded.filter((d) => result.host === d || result.host.endsWith(`.${d}`)).sort((a, b) => b.length - a.length)[0];
       verdict = {
         status: 'pending',
-        title: t('Engelli; Geçit açabilir ama bu site istisnalarda', 'Blocked; Geçit can open it, but it’s an exception'),
+        title: t('Engelli; TRustDPI açabilir ama bu site istisnalarda', 'Blocked; TRustDPI can open it, but it’s an exception'),
         text: rule && rule !== result.host ? `${way}. ${t('“{rule}” istisnası {rule} ve tüm alt alan adlarını kapsar.', 'The “{rule}” exception covers {rule} and all its subdomains.', { rule })}` : way,
         action: rule ? (
           <Button variant="outlined" onClick={() => save('excluded', state.excluded.filter((d) => d !== rule), t('“{rule}” istisnası kaldırıldı', 'The “{rule}” exception was removed', { rule }))}>
@@ -259,7 +259,7 @@ function SiteTester({
     } else if (!result.routed) {
       verdict = {
         status: 'pending',
-        title: t('Engelli; Geçit açabilir ama bu site listende değil', 'Blocked; Geçit can open it, but it’s not on your list'),
+        title: t('Engelli; TRustDPI açabilir ama bu site listende değil', 'Blocked; TRustDPI can open it, but it’s not on your list'),
         text: way,
         action: (
           <Button variant="outlined" onClick={() => save('domains', [...state.domains, result.host], t('{site} eklendi', '{site} added', { site: result.host }))}>
@@ -269,14 +269,14 @@ function SiteTester({
       };
     } else if (
       // A listed site gets the TLS-record ways (and the one in use); only
-      // the TCP split working isn't something Geçit tries there by itself.
+      // the TCP split working isn't something TRustDPI tries there by itself.
       state.domains.some((d) => result.host === d || result.host.endsWith(`.${d}`)) &&
       !result.works.some(([s]) => s === state.strategy || s.startsWith('tlsrec'))
     ) {
       verdict = {
         status: 'pending',
         title: t('Engelli; yalnızca “{method}” yöntemi açıyor', 'Blocked; only “{method}” opens it', { method: strategyText(result.works[0][0], lang).name }),
-        text: t('Bu yönteme geçersen Geçit bu siteyi açar.', 'Switch to this method and Geçit opens this site.'),
+        text: t('Bu yönteme geçersen TRustDPI bu siteyi açar.', 'Switch to this method and TRustDPI opens this site.'),
         action: (
           <Button variant="outlined" onClick={() => go('settings')}>
             {t('Yönteme bak', 'See the method')}
@@ -286,7 +286,7 @@ function SiteTester({
     } else {
       verdict = {
         status: 'success',
-        title: t('Engelli; Geçit açıyor', 'Blocked; Geçit opens it'),
+        title: t('Engelli; TRustDPI açıyor', 'Blocked; TRustDPI opens it'),
         text: `${way}. ${t('Tarayıcıda hâlâ açılmıyorsa sayfayı yenile ya da tarayıcıyı yeniden başlat.', 'If your browser still won’t open it, reload or restart the browser.')}`,
       };
     }
@@ -297,7 +297,7 @@ function SiteTester({
       <CardContent sx={{ p: 3, '&:last-child': { pb: 3 } }}>
         <Typography variant="h6">{t('Bir site açılmıyor mu?', 'A site won’t open?')}</Typography>
         <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.25 }}>
-          {t('Geçit onu her yolla dener: doğrudan engelli mi, hangi yöntem açıyor.', 'Geçit tries it every way: is it blocked directly, and which method opens it.')}
+          {t('TRustDPI onu her yolla dener: doğrudan engelli mi, hangi yöntem açıyor.', 'TRustDPI tries it every way: is it blocked directly, and which method opens it.')}
         </Typography>
         <Stack
           component="form"
@@ -347,7 +347,7 @@ function SiteTester({
   );
 }
 
-/** A list of sites with an add box: the sites that go through Geçit, or the
+/** A list of sites with an add box: the sites that go through TRustDPI, or the
  * ones that never do. */
 function DomainList({
   title,

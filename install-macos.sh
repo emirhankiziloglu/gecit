@@ -1,15 +1,15 @@
 #!/bin/bash
-# Geçit for macOS: downloads the latest release, copies it to Applications and opens it.
+# TRustDPI for macOS: downloads the latest release, copies it to Applications and opens it.
 #
 #   curl -fsSL https://raw.githubusercontent.com/emirhankiziloglu/gecit/main/install-macos.sh | bash
 #
-# Files downloaded with curl carry no quarantine flag, so macOS opens Geçit without the
+# Files downloaded with curl carry no quarantine flag, so macOS opens TRustDPI without the
 # "Apple could not verify" warning that a browser download triggers.
 set -euo pipefail
 
 repo="emirhankiziloglu/gecit"
 
-say() { printf '\033[1mGeçit:\033[0m %s\n' "$1"; }
+say() { printf '\033[1mTRustDPI:\033[0m %s\n' "$1"; }
 
 if [ "$(uname -s)" != "Darwin" ]; then
   say "Bu betik yalnızca macOS içindir. / This script is for macOS only."
@@ -47,7 +47,7 @@ fi
 
 # Close a running copy first so it puts the proxy setting back before being replaced.
 if pgrep -f "Gecit.app/Contents/MacOS/" >/dev/null 2>&1; then
-  say "Açık olan Geçit kapatılıyor / Closing the running Geçit"
+  say "Açık olan TRustDPI kapatılıyor / Closing the running TRustDPI"
   osascript -e 'quit app "Gecit"' >/dev/null 2>&1 || true
   for _ in 1 2 3 4 5 6 7 8 9 10; do
     pgrep -f "Gecit.app/Contents/MacOS/" >/dev/null 2>&1 || break

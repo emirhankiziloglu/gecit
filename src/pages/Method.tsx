@@ -56,7 +56,7 @@ export default function MethodSection({ state, refresh }: { state: GecitState; r
   return (
     <Section
       title={t('Yöntem', 'Method')}
-      description={t('Geçit engeli aşmak için bağlantının ilk mesajını böler. En iyi yolu kendisi seçer.', 'Geçit splits the first message of each connection to get past the block, and picks the best way itself.')}
+      description={t('TRustDPI engeli aşmak için bağlantının ilk mesajını böler. En iyi yolu kendisi seçer.', 'TRustDPI splits the first message of each connection to get past the block, and picks the best way itself.')}
     >
       <SettingRow
         title={strategyText(state.strategy, lang).name}
@@ -168,8 +168,8 @@ export default function MethodSection({ state, refresh }: { state: GecitState; r
         )}
         <Typography variant="body2" sx={{ color: 'text.secondary', mt: 1.5, maxWidth: 720 }}>
           {t(
-            'Nasıl çalışır? Servis sağlayıcının cihazı bağlantının ilk mesajındaki site adına bakar ve engelli bir ad görünce bağlantıyı keser. Geçit bu mesajı adın ortasından böler: cihaz adı bütün olarak göremez, site ise mesajı eksiksiz alır. Şifrelemeye dokunulmaz.',
-            'How does it work? Your ISP’s box reads the site name in the first message of a connection and cuts it when the name is blocked. Geçit splits that message in the middle of the name: the box never sees the whole name, while the site still gets the full message. Encryption isn’t touched.',
+            'Nasıl çalışır? Servis sağlayıcının cihazı bağlantının ilk mesajındaki site adına bakar ve engelli bir ad görünce bağlantıyı keser. TRustDPI bu mesajı adın ortasından böler: cihaz adı bütün olarak göremez, site ise mesajı eksiksiz alır. Şifrelemeye dokunulmaz.',
+            'How does it work? Your ISP’s box reads the site name in the first message of a connection and cuts it when the name is blocked. TRustDPI splits that message in the middle of the name: the box never sees the whole name, while the site still gets the full message. Encryption isn’t touched.',
           )}
         </Typography>
       </Collapse>

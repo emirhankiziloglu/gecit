@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Geçit",
+        "title": "TRustDPI",
         "width": 1120,
         "height": 760,
         "minWidth": 900,
@@ -57,7 +57,7 @@
         "installerHooks": "windows/hooks.nsh"
       }
     },
-    "shortDescription": "Discord ve engelli siteler için DPI aşımı",
-    "longDescription": "Geçit: DPI bypass for Discord and other blocked sites in Turkey. No services, drivers or administrator rights."
+    "shortDescription": "TRustDPI — açık kaynak, uyarlanabilir DPI aşımı (eski adıyla Geçit)",
+    "longDescription": "TRustDPI (formerly Geçit): open-source adaptive DPI bypass, built in Rust. No services, drivers or administrator rights."
   }
 }

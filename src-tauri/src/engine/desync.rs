@@ -1,4 +1,4 @@
-//! The ways Geçit can send a connection's first TLS message (the ClientHello)
+//! The ways TRustDPI can send a connection's first TLS message (the ClientHello)
 //! so a DPI box can't read the server name in it.
 //!
 //! Which one works depends on the ISP's equipment. On Türk Telekom's network

@@ -1,4 +1,4 @@
-# Geçit design system
+# TRustDPI design system
 
 Material UI v9 for behaviour and accessibility, with a calm surface: a faint
 canvas, white cards with a soft shadow, one dark ink primary. Tokens live in
@@ -14,7 +14,7 @@ canvas, white cards with a soft shadow, one dark ink primary. Tokens live in
 | surface-muted | `#F7F7F8` | `#1F1F24` |
 | line / line-strong | `#E4E4E7` / `#D4D4D8` | `#2A2A30` / `#3A3A42` |
 | ink (primary) | `#18181B` | `#FAFAFA` |
-| brand (Geçit red: logo only, never status) | `#D9432E` | `#FF7A66` |
+| brand (TRustDPI red: logo only, never status) | `#D9432E` | `#FF7A66` |
 
 Status uses one set everywhere (`StatusBadge`): neutral, info, pending,
 success, danger, as a tint with a dot and a label that carries the meaning.
@@ -44,7 +44,7 @@ uppercase buttons, motion 120–250 ms.
 
 ## Why each piece exists
 
-- **Durum, verdict:** one sentence answering "does it work?" (Geçit running,
+- **Durum, verdict:** one sentence answering "does it work?" (TRustDPI running,
   system proxy applied, Discord reachable with the method in use) and the one
   thing to do when it doesn't.
 - **Durum, Discord's three services:** which part of Discord fails, when one does.
@@ -55,8 +55,8 @@ uppercase buttons, motion 120–250 ms.
 - **Siteler, site test:** a site tried every way, with the next step
   (add to the list, remove an exception, switch method, WARP).
 - **Siteler, exceptions (all-sites mode):** banks, work VPNs and sites that
-  misbehave through Geçit go directly.
-- **Uygulamalar:** Discord (restart through Geçit, with evidence it did),
+  misbehave through TRustDPI go directly.
+- **Uygulamalar:** Discord (restart through TRustDPI, with evidence it did),
   WARP for programs that ignore the proxy, the addresses for manual setup.
 - **Ayarlar, Yöntem:** the method in use and whether it works; the four ways
   under Ayrıntılar.

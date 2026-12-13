@@ -7,7 +7,7 @@ import { useColorScheme } from '@mui/material/styles';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, AUTHOR_URL, inTauri, useGecit, type GecitState } from './api';
 import { LangContext, useT } from './i18n';
-import { IconBox, Logo, StatusBadge } from './kit';
+import { IconBox, Logo, StatusBadge, Wordmark } from './kit';
 import Apps from './pages/Apps';
 import Dashboard from './pages/Dashboard';
 import Settings from './pages/Settings';
@@ -44,9 +44,9 @@ function Sidebar({ page, go, state }: { page: Page; go: (p: Page) => void; state
       <Stack data-tauri-drag-region direction="row" sx={{ alignItems: 'center', gap: 1.25, px: 1, py: 1, mb: 2, '& *': { pointerEvents: 'none' } }}>
         <Logo size={34} />
         <Box>
-          <Typography sx={{ fontWeight: 800, fontSize: 17, letterSpacing: '-0.01em', lineHeight: 1.1 }}>Geçit</Typography>
+          <Wordmark />
           <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-            {t('DPI aşımı', 'DPI bypass')}
+            {t('Açık kaynak, uyarlanabilir DPI aşımı', 'Open-source adaptive DPI bypass')}
           </Typography>
         </Box>
       </Stack>

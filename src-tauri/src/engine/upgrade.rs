@@ -3,8 +3,8 @@
 //! Türk Telekom slows unencrypted HTTP (port 80) to a crawl: on the same line
 //! in December 2026 a file from dl.google.com came at 0.28 MB/s over HTTP and
 //! 62 MB/s over HTTPS. Most download servers (CDNs: Google, Fastly, Akamai,
-//! Cloudflare) serve the same files over both, so when an app asks Geçit for
-//! an `http://` address, Geçit asks the same server for it over HTTPS and
+//! Cloudflare) serve the same files over both, so when an app asks TRustDPI for
+//! an `http://` address, TRustDPI asks the same server for it over HTTPS and
 //! hands the answer back as plain HTTP. The app sees nothing different.
 //!
 //! Only GET and HEAD are upgraded (downloads; nothing with a body). When the
