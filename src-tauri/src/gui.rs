@@ -102,6 +102,17 @@ fn explain_route(core: CoreState<'_>, site: String) -> Result<crate::engine::pol
 }
 
 #[tauri::command]
+async fn doctor(core: CoreState<'_>) -> Result<crate::doctor::Doctor, String> {
+    let core = core.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || core.doctor()).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn export_doctor(json: String) -> Result<String, String> {
+    crate::doctor::export(&json)
+}
+
+#[tauri::command]
 fn app_coverage(core: CoreState<'_>) -> Vec<crate::engine::policy::AppCoverage> {
     core.app_coverage()
 }
@@ -323,6 +334,8 @@ pub fn run(minimized: bool) {
             test_site,
             explain_route,
             app_coverage,
+            doctor,
+            export_doctor,
             diagnostics,
             measure_dns,
             cancel_dns_measure,

@@ -100,6 +100,20 @@ pub fn txt(name: &str) -> Option<String> {
     })
 }
 
+/// Whether a sign-in page (a Wi-Fi login) answers instead of the internet:
+/// Windows' own connectivity test, fetched directly, redirects not followed.
+/// None: couldn't tell (offline, or the test itself didn't answer).
+pub fn captive_portal() -> Option<bool> {
+    let (rt, client) = doh()?;
+    rt.block_on(async {
+        let r = client.get("http://www.msftconnecttest.com/connecttest.txt").timeout(Duration::from_secs(5)).send().await.ok()?;
+        if !r.status().is_success() {
+            return Some(r.status().is_redirection());
+        }
+        Some(r.text().await.ok()?.trim() != "Microsoft Connect Test")
+    })
+}
+
 /// A small text page fetched directly (not through any proxy). Blocking.
 pub fn fetch_text(url: &str) -> Option<String> {
     let (rt, client) = doh()?;

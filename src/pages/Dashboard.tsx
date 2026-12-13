@@ -163,7 +163,7 @@ export default function Dashboard({ state, refresh, go }: PageProps) {
               <Stack direction="row" sx={{ gap: 1, alignItems: 'center' }}>
                 {tone === 'danger' && state.running && (
                   <Button variant="text" onClick={() => setReport(true)}>
-                    {t('Tanılama raporu', 'Diagnostic report')}
+                    {t('Doktoru çalıştır', 'Run the doctor')}
                   </Button>
                 )}
                 {action}

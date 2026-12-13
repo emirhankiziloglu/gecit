@@ -120,6 +120,25 @@ export interface AppCoverage {
   route: Route;
 }
 
+/** One doctor step or conflict check. */
+export interface DoctorStep {
+  id: string;
+  status: 'ok' | 'warn' | 'fail' | 'skip';
+  ms: number | null;
+  detail: string;
+}
+
+/** Doctor: the timeline, conflicts, programs and the report. */
+export interface Doctor {
+  version: string;
+  platform: string;
+  at: number;
+  steps: DoctorStep[];
+  conflicts: DoctorStep[];
+  apps: AppCoverage[];
+  report: string;
+}
+
 /** One site tried every way ("Site açılmıyor mu?"). */
 export interface SiteTest {
   host: string;
@@ -174,6 +193,8 @@ export const api = {
   testSite: (site: string) => call<SiteTest>('test_site', { site }),
   explainRoute: (site: string) => call<Route>('explain_route', { site }),
   appCoverage: () => call<AppCoverage[]>('app_coverage'),
+  doctor: () => call<Doctor>('doctor'),
+  exportDoctor: (json: string) => call<string>('export_doctor', { json }),
   diagnostics: () => call<string>('diagnostics'),
   measureDns: () => call<void>('measure_dns'),
   cancelDnsMeasure: () => call<void>('cancel_dns_measure'),
@@ -322,6 +343,32 @@ async function mock<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
     }
     case 'explain_route':
       return mockRoute(String((args as { site: string }).site)) as T;
+    case 'doctor': {
+      await new Promise((r) => window.setTimeout(r, 1200));
+      const apps = await mock<AppCoverage[]>('app_coverage');
+      return {
+        version: '0.11.0',
+        platform: 'windows',
+        at: Date.now(),
+        steps: [
+          { id: 'listener', status: 'ok', ms: 1, detail: '127.0.0.1:10801' },
+          { id: 'system_proxy', status: 'ok', ms: null, detail: 'the PAC file is in use' },
+          { id: 'resolver', status: 'ok', ms: 120, detail: 'DoH answered (114 ms) · Cloudflare first · system DNS: a block page (Türk Telekom)' },
+          { id: 'tcp_tls', status: 'ok', ms: 230, detail: 'blocked directly; tlsrec-sni (in use) gets through' },
+          { id: 'provider', status: 'ok', ms: 700, detail: 'TTNET - TTNet A.S., TR (AS47331) · WARP off' },
+        ],
+        conflicts: [
+          { id: 'stale_proxy', status: 'ok', ms: null, detail: '' },
+          { id: 'foreign_proxy', status: 'warn', ms: null, detail: 'a manual proxy on this computer (port 1080)' },
+          { id: 'port', status: 'ok', ms: null, detail: '127.0.0.1:10801 is TRustDPI’s' },
+          { id: 'captive_portal', status: 'ok', ms: 48, detail: '' },
+        ],
+        apps,
+        report: (await mock<string>('diagnostics')) as string,
+      } as T;
+    }
+    case 'export_doctor':
+      return 'C:\\Users\\you\\Downloads\\trustdpi-doctor-1765640000.json' as T;
     case 'app_coverage':
       return [
         { id: 'chrome', name: 'Chrome', running: true, follows: 'yes', udp: false, game: false, route: mockRoute('www.google.com') },

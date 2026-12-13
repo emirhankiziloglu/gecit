@@ -210,14 +210,14 @@ export default function Settings({ state, refresh }: PageProps) {
 
         <Section title={t('Sorun giderme', 'Troubleshooting')}>
           <SettingRow
-            title={t('Tanılama raporu', 'Diagnostic report')}
+            title={t('Doktor', 'Doctor')}
             description={t(
-              'Bir şey çalışmıyorsa bunu oluşturup yardım isterken yapıştır. Ziyaret ettiğin siteler ve IP adresin raporda yok.',
-              'If something doesn’t work, make this and paste it when asking for help. The sites you visit and your IP address aren’t in it.',
+              'Bir şey çalışmıyorsa: bağlantının yolunu adım adım ve sık görülen çakışmaları denetler; raporu yardım isterken yapıştır. Ziyaret ettiğin siteler ve IP adresin raporda yok.',
+              'If something doesn’t work: it checks the path a connection takes, step by step, and the usual conflicts; paste the report when asking for help. The sites you visit and your IP address aren’t in it.',
             )}
             control={
               <Button variant="outlined" onClick={() => setReport(true)}>
-                {t('Rapor oluştur', 'Make the report')}
+                {t('Doktoru çalıştır', 'Run the doctor')}
               </Button>
             }
           />

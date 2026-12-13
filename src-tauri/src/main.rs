@@ -5,6 +5,7 @@
 
 mod config;
 mod diag;
+mod doctor;
 mod engine;
 mod gui;
 mod lang;
@@ -28,7 +29,7 @@ USAGE:
   gecit --update              download and install the latest version, if it's newer
   gecit --dns [URL]           measure the DoH resolvers (or one HTTPS resolver address) on this network
   gecit --why SITE            where SITE's traffic goes as set, and which rule decides it
-  gecit --report              a diagnostic report to paste when asking for help (no sites, no IP)
+  gecit --report [--json]     a diagnostic report (--json: the doctor's steps, conflicts and programs too) to paste when asking for help (no sites, no IP)
 
 STRATEGIES: tlsrec-sni (default), tlsrec-sni-one-segment, tlsrec-multi, tcp-sni, none
 
@@ -86,6 +87,9 @@ fn main() {
             why(value("--why").unwrap_or_default());
         } else if has("--dns") {
             dns_lab(value("--dns").filter(|v| !v.starts_with("--")));
+        } else if has("--report") && has("--json") {
+            let d = service::Core::new().doctor();
+            println!("{}", serde_json::to_string_pretty(&d).unwrap_or_default());
         } else if has("--report") {
             // The same report as Settings → Troubleshooting, for the console
             // (TRustDPI itself not running in this process).

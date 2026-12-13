@@ -412,7 +412,26 @@ impl Core {
     }
 
     /// The diagnostic report (a few seconds: it tests the methods afresh).
+    /// The plain-text diagnostic report (a few seconds: the methods are
+    /// tested afresh).
     pub fn diagnostics(&self) -> String {
+        self.report_text(&crate::doctor::Facts::gather())
+    }
+
+    /// Doctor: the report, and the same facts as steps, conflicts and the
+    /// programs ([`crate::doctor`]).
+    pub fn doctor(&self) -> crate::doctor::Doctor {
+        let facts = crate::doctor::Facts::gather();
+        let report = self.report_text(&facts);
+        let cfg = self.cfg.lock().unwrap().clone();
+        let (strategy, apps) = {
+            let l = self.live.read().unwrap();
+            (l.strategy, policy::coverage(&l, &running_exes()))
+        };
+        crate::doctor::build(&cfg, strategy, facts, apps, report)
+    }
+
+    fn report_text(&self, facts: &crate::doctor::Facts) -> String {
         use std::fmt::Write as _;
         let cfg = self.cfg.lock().unwrap().clone();
         let strategy = self.live.read().unwrap().strategy;
@@ -421,7 +440,7 @@ impl Core {
         let _ = writeln!(out, "TRustDPI {} diagnostics · {now}", env!("CARGO_PKG_VERSION"));
         let _ = writeln!(out, "System: {} · {}", crate::diag::os_version(), std::env::consts::ARCH);
 
-        let (isp, warp_seen) = crate::diag::isp();
+        let (isp, warp_seen) = (facts.isp.clone(), facts.warp_seen);
         let fp = system::network_fingerprint();
         let warp = system::warp_status();
         let _ = writeln!(
@@ -464,13 +483,11 @@ impl Core {
             let _ = writeln!(out, "Error: {kind}");
         }
 
-        let (doh_answer, system_answer) = crate::diag::dns_check("discord.com");
+        let (doh_answer, system_answer) = facts.dns.clone();
         let _ = writeln!(out, "\nDNS for discord.com:\n  DoH: {doh_answer}\n  system DNS: {system_answer}");
 
         let _ = writeln!(out, "\nTest (each way, Discord's three services):");
-        let hosts: Vec<String> = crate::engine::probe::TEST_HOSTS.iter().map(|h| h.to_string()).collect();
-        let report = crate::engine::probe::run(&hosts);
-        crate::diag::probe_lines(&report, &mut out);
+        crate::diag::probe_lines(&facts.probe, &mut out);
 
         let _ = writeln!(out, "\nThis session: {} connections, {} failed", self.stats.total.load(Ordering::Relaxed), self.stats.failed.load(Ordering::Relaxed));
         let _ = writeln!(out, "Needed another way: {}", crate::diag::learned_line(&crate::engine::proxy::learned_counts()));

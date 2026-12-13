@@ -56,6 +56,25 @@ pub fn network_fingerprint() -> Option<String> {
 #[allow(dead_code)]
 const WARP_LIMIT: std::time::Duration = std::time::Duration::from_secs(15);
 
+/// Where a proxy address points, without the address: "on this computer
+/// (port 1080)" or "on another computer".
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+fn place(address: &str) -> String {
+    let rest = address.split("://").nth(1).unwrap_or(address);
+    let host_port = rest.split('/').next().unwrap_or("");
+    let (host, port) = match host_port.rsplit_once(':') {
+        Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) && !p.is_empty() => (h, Some(p)),
+        _ => (host_port, None),
+    };
+    let host = host.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
+    let local = host == "localhost" || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback());
+    match (local, port) {
+        (true, Some(p)) => format!("on this computer (port {p})"),
+        (true, None) => "on this computer".into(),
+        (false, _) => "on another computer".into(),
+    }
+}
+
 #[cfg(windows)]
 mod imp {
     use std::io;
@@ -198,6 +217,40 @@ mod imp {
     pub fn snapshot() -> io::Result<Option<ProxySetting>> {
         let now = proxy_setting()?;
         Ok((!now.script.as_deref().is_some_and(is_ours)).then_some(now))
+    }
+
+    /// Another proxy in Windows' setting (not TRustDPI's), described without
+    /// its address; or the setting being managed by an organisation's policy.
+    pub fn foreign_proxy(port: u16) -> Option<String> {
+        use winreg::enums::HKEY_LOCAL_MACHINE;
+        const MANUAL: u32 = 0x2;
+        const SCRIPT: u32 = 0x4;
+        let policy = RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey(r"Software\Policies\Microsoft\Internet Explorer\Control Panel")
+            .is_ok_and(|k| k.get_value::<u32, _>("Proxy").is_ok_and(|v| v == 1) || k.get_value::<u32, _>("AutoConfig").is_ok_and(|v| v == 1))
+            || RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(r"SOFTWARE\Policies\Microsoft\Windows\CurrentVersion\Internet Settings").is_ok_and(|k| k.get_value::<u32, _>("ProxySettingsPerUser").is_ok_and(|v| v == 0));
+        let s = proxy_setting().ok()?;
+        let ours_server = format!("127.0.0.1:{port}");
+        let mut found = None;
+        if s.flags & SCRIPT != 0 {
+            if let Some(script) = s.script.as_deref().filter(|sc| !is_ours(sc)) {
+                found = Some(format!("an auto-config script {}", super::place(script)));
+            }
+        }
+        if found.is_none() && s.flags & MANUAL != 0 {
+            if let Some(server) = s.server.as_deref() {
+                let all_ours = server.split(';').filter(|p| !p.trim().is_empty()).all(|p| p.rsplit('=').next().unwrap_or("").trim() == ours_server);
+                if !all_ours {
+                    found = Some(format!("a manual proxy {}", super::place(server.split(';').next().unwrap_or(server).rsplit('=').next().unwrap_or(""))));
+                }
+            }
+        }
+        match (found, policy) {
+            (Some(f), true) => Some(format!("{f}, set by your organisation's policy")),
+            (Some(f), false) => Some(f),
+            (None, true) => Some("the proxy setting is managed by your organisation's policy".into()),
+            (None, false) => None,
+        }
     }
 
     /// Whether the setting points at TRustDPI now.
@@ -677,6 +730,13 @@ mod imp {
         Ok((!now.services.iter().any(service_is_ours)).then_some(now))
     }
 
+    /// Another automatic proxy configuration (not TRustDPI's) on an enabled
+    /// network service, described without its address.
+    pub fn foreign_proxy(_port: u16) -> Option<String> {
+        let s = proxy_setting().ok()?;
+        s.services.iter().find(|sv| sv.on && sv.url.as_deref().is_some_and(|u| !is_ours(u))).map(|sv| format!("an auto-config script {} on {}", super::place(sv.url.as_deref().unwrap_or("")), sv.name))
+    }
+
     pub fn proxy_is_ours() -> bool {
         proxy_setting().is_ok_and(|s| s.services.iter().any(service_is_ours))
     }
@@ -759,6 +819,10 @@ mod imp {
     pub fn snapshot() -> io::Result<Option<ProxySetting>> {
         Ok(None)
     }
+    pub fn foreign_proxy(_: u16) -> Option<String> {
+        None
+    }
+
     pub fn proxy_is_ours() -> bool {
         false
     }
@@ -804,3 +868,15 @@ mod imp {
 
 #[cfg(not(any(windows, target_os = "macos")))]
 pub use imp::*;
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn proxy_places_hide_addresses() {
+        assert_eq!(super::place("127.0.0.1:1080"), "on this computer (port 1080)");
+        assert_eq!(super::place("http://localhost:8080/proxy.pac"), "on this computer (port 8080)");
+        assert_eq!(super::place("http://[::1]:3128/"), "on this computer (port 3128)");
+        assert_eq!(super::place("http://proxy.corp.example:8080/wpad.dat"), "on another computer");
+        assert_eq!(super::place("10.1.2.3:3128"), "on another computer");
+    }
+}

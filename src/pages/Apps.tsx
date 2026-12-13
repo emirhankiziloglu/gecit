@@ -31,6 +31,54 @@ import WarpCard from '../WarpCard';
 
 /** What TRustDPI can do for each program people ask about: honestly, by name
  * (TRustDPI decides by site, never by program) and without UDP. */
+/** The programs table: running, follows the system setting, where web
+ * traffic goes (and why, on hover), UDP. */
+export function CoverageTable({ apps }: { apps: AppCoverage[] }) {
+  const t = useT();
+  const follows = (a: AppCoverage) =>
+    a.follows === 'yes'
+      ? t('Evet', 'Yes')
+      : a.follows === 'at_start'
+        ? t('Açılışta okur', 'Read at start')
+        : t('Kısmen (başlatıcının sayfaları)', 'Partly (the launcher’s pages)');
+
+  return (
+    <Box sx={{ border: '1px solid', borderColor: 'line.main', borderRadius: '12px', overflow: 'auto' }}>
+      <Table size="small" aria-label={t('Program kapsamı', 'Program coverage')}>
+        <TableHead>
+          <TableRow>
+            <TableCell>{t('Program', 'Program')}</TableCell>
+            <TableCell>{t('Sistem ayarına uyar', 'Follows the system setting')}</TableCell>
+            <TableCell>{t('Web trafiği', 'Web traffic')}</TableCell>
+            <TableCell>{t('Ses / oyun (UDP)', 'Voice / game (UDP)')}</TableCell>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {apps.map((a) => (
+            <TableRow key={a.id}>
+              <TableCell>
+                <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
+                  <Typography sx={{ fontWeight: 600, fontSize: 14 }}>{a.name}</Typography>
+                  {a.running && <StatusBadge status="success">{t('Açık', 'Running')}</StatusBadge>}
+                </Stack>
+              </TableCell>
+              <TableCell sx={{ color: 'text.secondary' }}>{follows(a)}</TableCell>
+              <TableCell>
+                <Tooltip title={`${a.route.host}: ${routeReason(a.route, t)}`}>
+                  <span>
+                    <StatusBadge status={a.route.via === 'trustdpi' ? 'info' : 'neutral'}>{routeVia(a.route, t)}</StatusBadge>
+                  </span>
+                </Tooltip>
+              </TableCell>
+              <TableCell sx={{ color: 'text.secondary' }}>{a.udp ? t('TRustDPI’dan geçmez', 'Not through TRustDPI') : '—'}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </Box>
+  );
+}
+
 function Coverage({ state }: { state: GecitState }) {
   const t = useT();
   const [apps, setApps] = useState<AppCoverage[] | null>(null);
@@ -46,13 +94,6 @@ function Coverage({ state }: { state: GecitState }) {
     };
   }, [key]);
 
-  const follows = (a: AppCoverage) =>
-    a.follows === 'yes'
-      ? t('Evet', 'Yes')
-      : a.follows === 'at_start'
-        ? t('Açılışta okur', 'Read at start')
-        : t('Kısmen (başlatıcının sayfaları)', 'Partly (the launcher’s pages)');
-
   return (
     <Section
       title={t('Hangi program ne kadar kapsanıyor?', 'How much of each program is covered?')}
@@ -64,39 +105,7 @@ function Coverage({ state }: { state: GecitState }) {
       {apps === null ? (
         <CircularProgress size={22} />
       ) : (
-        <Box sx={{ border: '1px solid', borderColor: 'line.main', borderRadius: '12px', overflow: 'auto' }}>
-          <Table size="small" aria-label={t('Program kapsamı', 'Program coverage')}>
-            <TableHead>
-              <TableRow>
-                <TableCell>{t('Program', 'Program')}</TableCell>
-                <TableCell>{t('Sistem ayarına uyar', 'Follows the system setting')}</TableCell>
-                <TableCell>{t('Web trafiği', 'Web traffic')}</TableCell>
-                <TableCell>{t('Ses / oyun (UDP)', 'Voice / game (UDP)')}</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {apps.map((a) => (
-                <TableRow key={a.id}>
-                  <TableCell>
-                    <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
-                      <Typography sx={{ fontWeight: 600, fontSize: 14 }}>{a.name}</Typography>
-                      {a.running && <StatusBadge status="success">{t('Açık', 'Running')}</StatusBadge>}
-                    </Stack>
-                  </TableCell>
-                  <TableCell sx={{ color: 'text.secondary' }}>{follows(a)}</TableCell>
-                  <TableCell>
-                    <Tooltip title={`${a.route.host}: ${routeReason(a.route, t)}`}>
-                      <span>
-                        <StatusBadge status={a.route.via === 'trustdpi' ? 'info' : 'neutral'}>{routeVia(a.route, t)}</StatusBadge>
-                      </span>
-                    </Tooltip>
-                  </TableCell>
-                  <TableCell sx={{ color: 'text.secondary' }}>{a.udp ? t('TRustDPI’dan geçmez', 'Not through TRustDPI') : '—'}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </Box>
+        <CoverageTable apps={apps} />
       )}
     </Section>
   );
