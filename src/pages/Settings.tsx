@@ -1,5 +1,5 @@
 import { Button, Stack, TextField, ToggleButton, ToggleButtonGroup } from '@mui/material';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { PageProps } from '../App';
 import { useNotify } from '../App';
@@ -22,6 +22,34 @@ export default function Settings({ state, refresh }: PageProps) {
   const updating = u.status === 'downloading' || u.status === 'installing';
   const [port, setPort] = useState(String(state.port));
   const [report, setReport] = useState(false);
+  const file = useRef<HTMLInputElement>(null);
+
+  const exportSettings = async () => {
+    try {
+      const path = await api.exportSettings();
+      notify(t('Kaydedildi: {path}', 'Saved: {path}', { path }));
+    } catch (e) {
+      notify(String(e), 'error');
+    }
+  };
+
+  const importSettings = async (f: File | undefined) => {
+    if (!f) return;
+    try {
+      const r = await api.importSettings(await f.text());
+      const parts = [t('{n} ayar uygulandı', '{n} settings applied', { n: r.applied.length })];
+      if (r.networks) parts.push(t('{n} ağ', '{n} networks', { n: r.networks }));
+      if (r.refused.length) {
+        notify(`${parts.join(' · ')}. ${t('Uygulanamayanlar: {list}', 'Not applied: {list}', { list: r.refused.map(([k, why]) => `${k} (${why})`).join(', ') })}`, 'error');
+      } else {
+        notify(parts.join(' · '));
+      }
+    } catch (e) {
+      notify(String(e), 'error');
+    }
+    if (file.current) file.current.value = '';
+    await refresh();
+  };
   useEffect(() => setPort(String(state.port)), [state.port]);
   const portNumber = Number(port);
   const portValid = Number.isInteger(portNumber) && portNumber >= 1024 && portNumber <= 65535;
@@ -207,6 +235,37 @@ export default function Settings({ state, refresh }: PageProps) {
               <Button variant="outlined" onClick={() => api.openUrl(REPO)}>
                 GitHub
               </Button>
+            }
+          />
+        </Section>
+
+        <Section
+          title={t('Yedek', 'Backup')}
+          description={t(
+            'Ayarlar ve ağ profilleri bir JSON dosyasında. Başka bir bilgisayara da aktarılabilir; ağ profilleri yalnızca bu bilgisayarda eşleşir.',
+            'Settings and network profiles in a JSON file. It can go to another computer too; network profiles only match on this one.',
+          )}
+        >
+          <SettingRow
+            title={t('Ayarları dışa aktar', 'Export settings')}
+            description={t('İndirilenler klasörüne kaydedilir. Sistem proxy ayarının eski hali ya da bu bilgisayara özgü başka bir şey içinde yok.', 'Saved to your Downloads folder. It doesn’t hold the old system proxy setting or anything else about this computer.')}
+            control={
+              <Button variant="outlined" onClick={exportSettings}>
+                {t('Dışa aktar', 'Export')}
+              </Button>
+            }
+          />
+          <SettingRow
+            title={t('Ayarları içe aktar', 'Import settings')}
+            description={t('Her ayar, burada elle değiştirilmiş gibi denetlenip uygulanır; geçersiz olanlar atlanır.', 'Each setting is checked and applied as if you changed it here; invalid ones are skipped.')}
+            last
+            control={
+              <>
+                <input ref={file} type="file" accept="application/json,.json" hidden onChange={(e) => importSettings(e.target.files?.[0])} />
+                <Button variant="outlined" onClick={() => file.current?.click()}>
+                  {t('İçe aktar', 'Import')}
+                </Button>
+              </>
             }
           />
         </Section>

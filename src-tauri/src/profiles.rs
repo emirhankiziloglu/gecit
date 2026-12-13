@@ -164,7 +164,7 @@ pub fn get(id: &str) -> Option<Profile> {
 /// Every known network, most recently seen first.
 pub fn list() -> Vec<Profile> {
     let mut l = store().lock().unwrap_or_else(|e| e.into_inner()).profiles.clone();
-    l.sort_by(|a, b| b.seen_at.cmp(&a.seen_at));
+    l.sort_by_key(|p| std::cmp::Reverse(p.seen_at));
     l
 }
 

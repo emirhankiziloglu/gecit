@@ -12,6 +12,7 @@ import Apps from './pages/Apps';
 import Dashboard from './pages/Dashboard';
 import Settings from './pages/Settings';
 import Sites from './pages/Sites';
+import Onboarding from './Onboarding';
 import TitleBar from './TitleBar';
 import UpdateBanner from './UpdateBanner';
 
@@ -166,6 +167,7 @@ export default function App() {
           </Box>
           </Box>
         </Box>
+        {!state.onboarded && <Onboarding state={state} refresh={refresh} />}
         <Snackbar
           key={toast?.key}
           open={!!toast}

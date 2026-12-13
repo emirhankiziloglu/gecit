@@ -54,6 +54,7 @@ pub struct State {
     https_upgrade: bool,
     route_all: bool,
     gaming_safe: bool,
+    onboarded: bool,
     autostart: bool,
     close_to_tray: bool,
     auto_update: bool,
@@ -284,6 +285,7 @@ impl Core {
             https_upgrade: cfg.https_upgrade,
             route_all: cfg.route_all,
             gaming_safe: cfg.gaming_safe,
+            onboarded: cfg.onboarded,
             autostart: system::autostart(),
             close_to_tray: cfg.close_to_tray,
             auto_update: cfg.auto_update,
@@ -650,6 +652,7 @@ impl Core {
                 }
                 return Ok(());
             }
+            "onboarded" => self.cfg.lock().unwrap().onboarded = as_bool()?,
             "network_name" => {
                 let id = value.get("id").and_then(|v| v.as_str()).ok_or("network_name: id")?;
                 let name = value.get("name").and_then(|v| v.as_str()).ok_or("network_name: name")?;
@@ -881,6 +884,74 @@ impl Core {
         })
     }
 
+    /// The settings to move to another computer or keep as a backup, as JSON
+    /// (not the proxy setting to put back, nor anything else about this PC).
+    pub fn export_settings(&self) -> String {
+        let c = self.cfg.lock().unwrap().clone();
+        let settings = serde_json::json!({
+            "strategy": c.strategy,
+            "auto_strategy": c.auto_strategy,
+            "system_proxy": c.system_proxy,
+            "doh": c.doh,
+            "dns_resolvers": if c.dns_resolvers.is_empty() { crate::engine::resolvers::default_urls() } else { c.dns_resolvers.clone() },
+            "dns_system_fallback": c.dns_system_fallback,
+            "https_upgrade": c.https_upgrade,
+            "route_all": c.route_all,
+            "domains": c.domains,
+            "excluded": c.excluded,
+            "gaming_safe": c.gaming_safe,
+            "language": c.language,
+            "theme": c.theme,
+            "close_to_tray": c.close_to_tray,
+            "auto_update": c.auto_update,
+            "restart_discord_at_start": c.restart_discord_at_start,
+            "port": c.port,
+        });
+        let doc = serde_json::json!({
+            "format": SETTINGS_FORMAT,
+            "version": 1,
+            "app": env!("CARGO_PKG_VERSION"),
+            "settings": settings,
+            "networks": crate::profiles::export(),
+        });
+        serde_json::to_string_pretty(&doc).unwrap_or_default()
+    }
+
+    /// Settings from [`Self::export_settings`]: each one checked and applied
+    /// as if switched in the window (those that differ), the rest left. What
+    /// was applied, what was refused (and why), and how many networks.
+    pub fn import_settings(&self, json: &str) -> Result<ImportReport, String> {
+        let doc: serde_json::Value = serde_json::from_str(json.trim_start_matches('\u{feff}')).map_err(|_| "not a TRustDPI settings file (not JSON)".to_string())?;
+        if doc.get("format").and_then(|f| f.as_str()) != Some(SETTINGS_FORMAT) {
+            return Err("not a TRustDPI settings file".into());
+        }
+        if doc.get("version").and_then(|v| v.as_u64()).map_or(true, |v| v > 1) {
+            return Err("made by a newer TRustDPI: update first".into());
+        }
+        let settings = doc.get("settings").and_then(|s| s.as_object()).ok_or("no settings in it")?;
+        let now: serde_json::Value = serde_json::from_str(&self.export_settings()).unwrap_or_default();
+        let mut report = ImportReport::default();
+        // The method before automatic choice (picking one turns it off), the
+        // port last (it restarts the proxy).
+        for key in SETTINGS_ORDER {
+            let Some(value) = settings.get(key) else { continue };
+            if value.is_null() || now["settings"].get(key) == Some(value) {
+                continue;
+            }
+            match self.set(key, value.clone()) {
+                Ok(()) => report.applied.push(key.to_string()),
+                Err(e) => report.refused.push((key.to_string(), e)),
+            }
+        }
+        for key in settings.keys().filter(|k| !SETTINGS_ORDER.contains(&k.as_str())) {
+            report.refused.push((key.clone(), "unknown setting".into()));
+        }
+        if let Some(list) = doc.get("networks").and_then(|n| serde_json::from_value::<Vec<crate::profiles::Profile>>(n.clone()).ok()) {
+            report.networks = crate::profiles::import(&list);
+        }
+        Ok(report)
+    }
+
     /// Where `site` goes as things are set, and why ("Why this route?").
     /// Instant: nothing is tried.
     pub fn explain_route(&self, site: &str) -> Result<policy::Route, String> {
@@ -895,6 +966,36 @@ impl Core {
         let l = self.live.read().unwrap();
         policy::coverage(&l, &running)
     }
+}
+
+const SETTINGS_FORMAT: &str = "trustdpi-settings";
+
+/// The settings a settings file may hold, in the order they're applied.
+const SETTINGS_ORDER: [&str; 17] = [
+    "strategy",
+    "auto_strategy",
+    "doh",
+    "dns_resolvers",
+    "dns_system_fallback",
+    "https_upgrade",
+    "route_all",
+    "domains",
+    "excluded",
+    "gaming_safe",
+    "language",
+    "theme",
+    "close_to_tray",
+    "auto_update",
+    "restart_discord_at_start",
+    "system_proxy",
+    "port",
+];
+
+#[derive(Serialize, Default, Debug)]
+pub struct ImportReport {
+    pub applied: Vec<String>,
+    pub refused: Vec<(String, String)>,
+    pub networks: usize,
 }
 
 /// [`policy::route`] for what someone typed: a site, an address, a local name.

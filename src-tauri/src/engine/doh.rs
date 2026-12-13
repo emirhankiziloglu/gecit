@@ -100,6 +100,30 @@ pub fn txt(name: &str) -> Option<String> {
     })
 }
 
+/// `url` fetched through TRustDPI's own proxy on 127.0.0.1:`port` (HTTP
+/// CONNECT), the way a browser goes: the HTTP status, or why not. Blocking,
+/// `limit` at most.
+pub fn through_proxy(port: u16, url: &str, limit: Duration) -> Result<u16, String> {
+    let (rt, _) = doh().ok_or("no runtime")?;
+    let client = {
+        let _guard = rt.enter();
+        let proxy = reqwest::Proxy::all(format!("http://127.0.0.1:{port}")).map_err(|e| e.to_string())?;
+        reqwest::Client::builder().proxy(proxy).timeout(limit).redirect(reqwest::redirect::Policy::limited(3)).user_agent(concat!("Gecit/", env!("CARGO_PKG_VERSION"))).build().map_err(|e| e.to_string())?
+    };
+    rt.block_on(async {
+        let r = client.get(url).send().await.map_err(|e| {
+            if e.is_timeout() {
+                "no answer in time".to_string()
+            } else if e.is_connect() {
+                "couldn't connect".to_string()
+            } else {
+                "the connection failed".to_string()
+            }
+        })?;
+        Ok(r.status().as_u16())
+    })
+}
+
 /// Whether a sign-in page (a Wi-Fi login) answers instead of the internet:
 /// Windows' own connectivity test, fetched directly, redirects not followed.
 /// None: couldn't tell (offline, or the test itself didn't answer).

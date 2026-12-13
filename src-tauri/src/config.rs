@@ -65,8 +65,16 @@ pub struct Config {
     pub dns_system_fallback: bool,
     /// Gaming Safe Mode: game launchers' and services' sites go directly.
     pub gaming_safe: bool,
+    /// The first-run guide was seen. A settings file from before the guide
+    /// existed counts as seen (only new installs get it).
+    #[serde(default = "seen_before")]
+    pub onboarded: bool,
     /// Windows' proxy setting before TRustDPI changed it (put back on exit).
     pub previous_proxy: Option<ProxySetting>,
+}
+
+fn seen_before() -> bool {
+    true
 }
 
 impl Default for Config {
@@ -89,6 +97,7 @@ impl Default for Config {
             dns_resolvers: Vec::new(),
             dns_system_fallback: true,
             gaming_safe: false,
+            onboarded: false,
             previous_proxy: None,
         }
     }
@@ -152,5 +161,21 @@ impl Config {
         self.https_upgrade.hash(&mut h);
         self.route_all.hash(&mut h);
         format!("http://127.0.0.1:{}/gecit.pac?v={:x}", self.port, h.finish() & 0xffff_ffff)
+    }
+}
+
+#[cfg(test)]
+mod onboarding_tests {
+    use super::Config;
+
+    /// Only a new install gets the first-run guide: a settings file from
+    /// before the guide existed counts as having seen it.
+    #[test]
+    fn existing_settings_skip_the_guide() {
+        assert!(!Config::default().onboarded);
+        let old: Config = serde_json::from_str(r#"{"port": 10801, "route_all": true}"#).unwrap();
+        assert!(old.onboarded);
+        let new: Config = serde_json::from_str(r#"{"onboarded": false}"#).unwrap();
+        assert!(!new.onboarded);
     }
 }

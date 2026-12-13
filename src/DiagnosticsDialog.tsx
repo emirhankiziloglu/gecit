@@ -25,6 +25,8 @@ function title(id: string, t: T): string {
       return t('Engelli bir siteye bağlantı (TCP + TLS)', 'Connecting to a blocked site (TCP + TLS)');
     case 'provider':
       return t('Ağ ve servis sağlayıcı', 'Network and provider');
+    case 'self_test':
+      return t('Uçtan uca: TRustDPI üzerinden discord.com', 'End to end: discord.com through TRustDPI');
     case 'stale_proxy':
       return t('Kalmış proxy ayarı', 'A leftover proxy setting');
     case 'foreign_proxy':

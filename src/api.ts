@@ -62,6 +62,8 @@ export interface GecitState {
   https_upgrade: boolean;
   route_all: boolean;
   gaming_safe: boolean;
+  /** The first-run guide was seen. */
+  onboarded: boolean;
   autostart: boolean;
   close_to_tray: boolean;
   auto_update: boolean;
@@ -130,6 +132,13 @@ export interface NetworkProfile {
   good_at: number;
   blocked: boolean | null;
   seen_at: number;
+}
+
+/** What a settings import did. */
+export interface ImportReport {
+  applied: string[];
+  refused: [string, string][];
+  networks: number;
 }
 
 /** One doctor step or conflict check. */
@@ -207,6 +216,8 @@ export const api = {
   appCoverage: () => call<AppCoverage[]>('app_coverage'),
   doctor: () => call<Doctor>('doctor'),
   exportDoctor: (json: string) => call<string>('export_doctor', { json }),
+  exportSettings: () => call<string>('export_settings'),
+  importSettings: (json: string) => call<ImportReport>('import_settings', { json }),
   diagnostics: () => call<string>('diagnostics'),
   measureDns: () => call<void>('measure_dns'),
   cancelDnsMeasure: () => call<void>('cancel_dns_measure'),
@@ -250,6 +261,7 @@ const mockState: GecitState = {
   https_upgrade: true,
   route_all: true,
   gaming_safe: false,
+  onboarded: true,
   autostart: false,
   close_to_tray: true,
   auto_update: true,
@@ -387,6 +399,10 @@ async function mock<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
         report: (await mock<string>('diagnostics')) as string,
       } as T;
     }
+    case 'export_settings':
+      return 'C:\\Users\\you\\Downloads\\trustdpi-settings-1765640000.json' as T;
+    case 'import_settings':
+      return { applied: ['route_all', 'gaming_safe'], refused: [], networks: 2 } as T;
     case 'export_doctor':
       return 'C:\\Users\\you\\Downloads\\trustdpi-doctor-1765640000.json' as T;
     case 'app_coverage':

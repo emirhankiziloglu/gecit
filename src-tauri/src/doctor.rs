@@ -154,6 +154,18 @@ pub fn build(cfg: &Config, strategy: Strategy, facts: Facts, apps: Vec<AppCovera
         None => step("provider", Status::Warn, Some(facts.isp_ms), format!("unknown · {warp_text}")),
     });
 
+    // 6. End to end: a blocked site fetched through TRustDPI's own proxy,
+    // as a browser would (one request, 8 s at most).
+    steps.push(if !answering {
+        step("self_test", Status::Skip, None, "TRustDPI isn't running")
+    } else {
+        let t = Instant::now();
+        match doh::through_proxy(cfg.port, "https://discord.com/api/v9/gateway", std::time::Duration::from_secs(8)) {
+            Ok(code) => step("self_test", Status::Ok, Some(ms(t)), format!("discord.com answered through TRustDPI (HTTP {code})")),
+            Err(e) => step("self_test", Status::Fail, Some(ms(t)), format!("discord.com through TRustDPI: {e}")),
+        }
+    });
+
     // Conflicts.
     let mut conflicts = Vec::new();
     conflicts.push(if ours && !answering {
@@ -190,16 +202,22 @@ pub fn build(cfg: &Config, strategy: Strategy, facts: Facts, apps: Vec<AppCovera
     }
 }
 
-/// Where an exported doctor run goes: the Downloads folder (or home).
+/// An exported doctor run, saved in the Downloads folder (or home).
 pub fn export(json: &str) -> Result<String, String> {
+    save_json("trustdpi-doctor", json)
+}
+
+/// `json` saved as `<prefix>-<time>.json` in the Downloads folder (or
+/// home); its path.
+pub fn save_json(prefix: &str, json: &str) -> Result<String, String> {
     if json.len() > 2_000_000 || serde_json::from_str::<serde_json::Value>(json).is_err() {
-        return Err("not a doctor run".into());
+        return Err("not JSON".into());
     }
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).ok_or("no home folder")?;
     let home = std::path::PathBuf::from(home);
     let dir = if home.join("Downloads").is_dir() { home.join("Downloads") } else { home };
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    let path = dir.join(format!("trustdpi-doctor-{stamp}.json"));
+    let path = dir.join(format!("{prefix}-{stamp}.json"));
     std::fs::write(&path, json).map_err(|e| e.to_string())?;
     Ok(path.display().to_string())
 }

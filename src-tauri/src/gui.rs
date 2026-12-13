@@ -113,6 +113,18 @@ fn export_doctor(json: String) -> Result<String, String> {
 }
 
 #[tauri::command]
+fn export_settings(core: CoreState<'_>) -> Result<String, String> {
+    crate::doctor::save_json("trustdpi-settings", &core.export_settings())
+}
+
+#[tauri::command]
+fn import_settings(app: AppHandle, core: CoreState<'_>, json: String) -> Result<crate::service::ImportReport, String> {
+    let r = core.import_settings(&json);
+    refresh_tray(&app);
+    r
+}
+
+#[tauri::command]
 fn app_coverage(core: CoreState<'_>) -> Vec<crate::engine::policy::AppCoverage> {
     core.app_coverage()
 }
@@ -336,6 +348,8 @@ pub fn run(minimized: bool) {
             app_coverage,
             doctor,
             export_doctor,
+            export_settings,
+            import_settings,
             diagnostics,
             measure_dns,
             cancel_dns_measure,
