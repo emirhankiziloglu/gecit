@@ -75,7 +75,7 @@ Status before this work, then **now** (2026-12-13, branch `trustdpi-next`; see t
 | P0.5 signed manifests | **implemented, inactive** until the owner's key exists | `update.rs` `verify_manifest`, `release.yml` | `signed_manifests` |
 | P0.5 Authenticode / notarization | **blocked** | needs certificates | |
 | P1.1 LAN sharing | **deferred** (threat model done) | `docs/adr/0002-platform-capabilities.md` | |
-| P1.2 live cockpit | **deferred**: needs the owner's OK (it brings back counters removed on 2026-12-12) | | |
+| P1.2 live cockpit | **implemented** (owner approved 2026-12-13) | `cockpit.rs` (5 s samples, 15-min ring), `proxy.rs` `pipe`/`Counted`, Status page `Cockpit.tsx`; totals only, read every 5 s while visible | `pipe_counts_bytes_and_open_connections`, `deltas_and_the_ring`; mock UI check; UI CPU/memory not measured yet |
 | P1.3 onboarding wizard (Standard / Custom), settings export/import | **implemented** | `Onboarding.tsx` (new installs only), Settings → Backup | `existing_settings_skip_the_guide`; mock UI walk-through |
 | P1.3 guided app repair beyond Discord | **deferred** | Discord restart (with confirmation) exists | |
 | P1.4 bounded self-test / benchmark | **implemented** | `bench.rs`, Settings → Troubleshooting, `gecit --bench`; one end-to-end request in the Doctor | `percentiles`; live run (5/5 each route, 5 MB) |

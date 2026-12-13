@@ -739,6 +739,38 @@ async fn send_hello(up: &mut TcpStream, hello: &[u8], rest: &[u8], strategy: Str
 mod tests {
     use super::*;
 
+    /// The cockpit's counters: a relayed connection is open while it lives,
+    /// and the bytes each way are counted from the program's side.
+    #[test]
+    fn pipe_counts_bytes_and_open_connections() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let stats = Arc::new(Stats::default());
+            let program_side = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let server_side = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let (pa, sa) = (program_side.local_addr().unwrap(), server_side.local_addr().unwrap());
+            let mut program = TcpStream::connect(pa).await.unwrap();
+            let (client, _) = program_side.accept().await.unwrap();
+            let upstream = TcpStream::connect(sa).await.unwrap();
+            let (mut server, _) = server_side.accept().await.unwrap();
+            let s = stats.clone();
+            let relay = tokio::spawn(async move { pipe(client, upstream, &s).await });
+            program.write_all(&[1u8; 1000]).await.unwrap();
+            let mut got = vec![0u8; 1000];
+            server.read_exact(&mut got).await.unwrap();
+            server.write_all(&[2u8; 5000]).await.unwrap();
+            let mut back = vec![0u8; 5000];
+            program.read_exact(&mut back).await.unwrap();
+            assert_eq!(stats.active.load(Ordering::Relaxed), 1);
+            drop(program);
+            drop(server);
+            let _ = relay.await;
+            assert_eq!(stats.up.load(Ordering::Relaxed), 1000);
+            assert_eq!(stats.down.load(Ordering::Relaxed), 5000);
+            assert_eq!(stats.active.load(Ordering::Relaxed), 0);
+        });
+    }
+
     #[test]
     fn host_header_disguised() {
         let head = "GET http://discord.com/ HTTP/1.1\r\nHost: discord.com\r\nProxy-Connection: keep-alive\r\nAccept: */*\r\n\r\n";

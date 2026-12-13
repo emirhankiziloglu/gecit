@@ -4,7 +4,6 @@ Nothing here has been pushed or released; the `trustdpi-next` branch is local un
 
 ## Owner decisions still open
 
-- **Live cockpit (P1.2):** it would bring back aggregate counters and bytes, which were removed on 2026-12-12. Decide before it is built.
 - **LAN sharing (P1.1):** threat model in ADR 0002; implement only after review.
 
 ## Blockers the owner has to clear
@@ -45,4 +44,5 @@ Nothing here has been pushed or released; the `trustdpi-next` branch is local un
 | Settings export/import | export, change a few settings, import the file | settings restored; a hand-broken value is reported, not applied |
 | First-run guide | rename `%APPDATA%\Gecit\config.json` away, start | the guide shows once; Skip and Done both close it for good |
 | Speed test | Settings → Troubleshooting → Speed test; press Stop midway once | numbers for both routes; Stop ends it within a download |
+| Live cockpit | Status page with a video playing; Task Manager while visible and with the window in the tray | numbers move every 5 s; no CPU use worth noting when hidden |
 | Upgrade keeps settings | install over 0.10.7 | no first-run guide (existing settings count as seen), Gaming Safe Mode off |
