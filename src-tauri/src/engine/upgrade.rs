@@ -195,6 +195,7 @@ async fn attempt(host: &str, request: &str, strategy: Strategy) -> Option<(Upgra
         // Not to this PC or the home network by a name (see proxy::connect).
         for addr in addrs.iter().filter(|a| !super::proxy::local_address(&a.ip())).take(3) {
             if let Ok(Ok(s)) = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(addr)).await {
+                super::proxy::keep_alive(&s);
                 tcp = Some(s);
                 break;
             }

@@ -366,6 +366,7 @@ async fn connect(host: &str, port: u16, stats: &Stats, turn: usize, live: &Arc<R
         match tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(addr)).await {
             Ok(Ok(s)) => {
                 s.set_nodelay(true)?;
+                keep_alive(&s);
                 return Ok(s);
             }
             Ok(Err(e)) => last = Some(e),
@@ -562,6 +563,20 @@ async fn relay(mut client: TcpStream, mut upstream: TcpStream, mut first: Vec<u8
         upstream.write_all(&first).await?;
     }
     pipe(client, upstream, &stats).await
+}
+
+/// TCP keepalive on a connection to a site: after 30 s of silence, a probe
+/// every 10 s. The program's own keepalive only reaches TRustDPI (the
+/// loopback side); without this, a quiet connection (Discord's to its image
+/// server, say) is dropped by the network after a few minutes without
+/// either end hearing of it, and the next request on it hangs ~20 s. With
+/// it, the network keeps the connection, or a dead one is found and closed
+/// so the program opens a new one at once.
+pub(crate) fn keep_alive(s: &TcpStream) {
+    let ka = socket2::TcpKeepalive::new().with_time(Duration::from_secs(30)).with_interval(Duration::from_secs(10));
+    if let Err(e) = socket2::SockRef::from(s).set_tcp_keepalive(&ka) {
+        log::debug!("TCP keepalive not set: {e}");
+    }
 }
 
 /// Both directions untouched until either side closes; counted (open

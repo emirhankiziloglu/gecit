@@ -32,6 +32,7 @@ A user-space, driverless local proxy (HTTP CONNECT + SOCKS5 on 127.0.0.1) that t
 New crates are added only with a reason recorded here.
 
 - `minisign-verify` 0.2 (runtime): verify-only, small, MIT; checks the release manifest's signature. Legacy (non-prehashed) signatures are rejected.
+- `socket2` 0.6 (runtime, already in the build through tokio): TCP keepalive on connections to sites, so the network doesn't silently drop idle ones (Discord's images waited ~20 s on such a connection).
 - `minisign` 0.7 (dev-dependency only): makes test keys and signatures for the update tests; not in the shipped binary.
 
 Everything else in this milestone (route policy, DNS Health Lab, doctor, network profiles, settings export/import, speed test) uses existing dependencies (reqwest, tokio, serde, serde_json, sha2, winreg, windows-sys).
