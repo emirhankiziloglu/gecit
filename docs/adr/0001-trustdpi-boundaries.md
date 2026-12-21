@@ -41,8 +41,8 @@ Everything else in this milestone (route policy, DNS Health Lab, doctor, network
 
 | Capability | Windows | macOS |
 |---|---|---|
-| System proxy (PAC) | WinINet per-user + manual proxy for programs that read it | networksetup per service, may ask for the admin password |
-| Crash guard / RunOnce | yes | not needed for PAC-only (falls back to direct); not implemented |
+| System proxy (PAC) | WinINet per-user + manual proxy for programs that read it | networksetup per service (PAC + HTTPS proxy, for Discord's updater), may ask for the admin password |
+| Crash guard / RunOnce | yes | yes: a guard process, and a LaunchAgent (`dev.gecit.restore`) at login |
 | Discord sign-in race | detected and fixed | not implemented |
 | Network change detection | yes (route-based) | yes (same code) |
 | Network profiles (salted subnet hash) | yes | yes (same code) |

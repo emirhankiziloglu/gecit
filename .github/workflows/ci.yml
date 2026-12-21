@@ -40,8 +40,23 @@ jobs:
       - run: npm run build
       - run: cargo test --release
         working-directory: src-tauri
+      - name: The Mac's proxy setting there and back; Discord opened with the proxy
+        run: cargo test --release mac_ -- --ignored --test-threads=1
+        working-directory: src-tauri
       - run: cargo build --release
         working-directory: src-tauri
+      - name: The guard puts the proxy setting back after a crash
+        run: |
+          on() { networksetup -listallnetworkservices | tail -n +2 | grep -v '^\*' | while read -r s; do networksetup -getsecurewebproxy "$s"; networksetup -getautoproxyurl "$s"; done | grep -c '^Enabled: Yes' || true; }
+          before=$(on)
+          src-tauri/target/release/gecit & pid=$!
+          for _ in $(seq 30); do [ "$(on)" -gt "$before" ] && break; sleep 1; done
+          echo "enabled before: $before, running: $(on)"
+          test "$(on)" -gt "$before"
+          kill -9 "$pid"
+          for _ in $(seq 15); do [ "$(on)" -eq "$before" ] && break; sleep 1; done
+          echo "after the crash: $(on)"
+          test "$(on)" -eq "$before"
       - name: A Gecit.app updates itself from the latest release
         env:
           GECIT_NO_OPEN: "1"

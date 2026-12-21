@@ -11,6 +11,8 @@ mod doctor;
 mod engine;
 mod gui;
 mod lang;
+#[cfg(any(target_os = "macos", test))]
+mod mac_proxy;
 mod profiles;
 mod service;
 mod system;

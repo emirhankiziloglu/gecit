@@ -223,6 +223,12 @@ adları her zaman şifreli DNS ile sorar ve engel sayfası adreslerini reddeder;
 ayarını da kendine yönlendirir, çünkü Discord'un güncelleyicisi PAC'ı değil bu ayarı okur. TRustDPI'ı
 güncelle ve Discord'u yeniden aç.
 
+**Mac'te tarayıcıda açılıyor ama Discord uygulaması "Checking for updates"te kalıyor?** Discord'un Mac'teki
+güncelleyicisi PAC'ı ve `--proxy-server`'ı okumaz; engele takılınca uygulama hiç açılmaz. TRustDPI 0.11.2'den beri
+macOS'un HTTPS proxy ayarını da kendine yönlendirir ve **TRustDPI ile yeniden başlat** Discord'a `HTTPS_PROXY`
+verir. TRustDPI'ı güncelle, Discord'u `Cmd+Q` ile kapatıp aç; yine kalırsa Uygulamalar'dan TRustDPI ile yeniden
+başlat. Kendi HTTPS proxy'n açıksa TRustDPI ona dokunmaz.
+
 **Sesli sohbet çalışıyor mu?** Ses bağlantısının kurulumu (WebSocket) TRustDPI'dan geçer. Ses akışı UDP
 ile doğrudan gider. Servis sağlayıcın Discord'un ses sunucularının UDP trafiğini de engelliyorsa
 TRustDPI bunu aşamaz; o durumda WireGuard/WARP tabanlı bir çözüm gerekir.

@@ -507,10 +507,13 @@ mod imp {
 pub use imp::*;
 
 /// macOS: the same jobs with macOS's tools. The proxy setting is each network
-/// service's "Automatic Proxy Configuration" (`networksetup`); changing it may
-/// need an administrator's password, which macOS asks for itself.
+/// service's "Automatic Proxy Configuration", and its HTTPS proxy for programs
+/// that don't follow a script, such as Discord's updater (`networksetup`; see
+/// `mac_proxy.rs`); changing it may need an administrator's password, which
+/// macOS asks for itself.
 #[cfg(target_os = "macos")]
 mod imp {
+    use crate::mac_proxy::{self, is_ours, ServiceProxy};
     use std::io;
     use std::path::PathBuf;
     use std::process::Command;
@@ -526,15 +529,6 @@ mod imp {
         pub server: Option<String>,
         pub bypass: Option<String>,
         pub services: Vec<ServiceProxy>,
-    }
-
-    /// One network service's automatic proxy configuration.
-    #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-    #[serde(default)]
-    pub struct ServiceProxy {
-        pub name: String,
-        pub on: bool,
-        pub url: Option<String>,
     }
 
     fn output(cmd: &mut Command) -> io::Result<String> {
@@ -555,24 +549,21 @@ mod imp {
     }
 
     fn service_proxy(service: &str) -> io::Result<ServiceProxy> {
-        let text = output(Command::new("/usr/sbin/networksetup").args(["-getautoproxyurl", service]))?;
-        let field = |name: &str| text.lines().find_map(|l| l.trim().strip_prefix(name).map(|v| v.trim().to_string()));
-        Ok(ServiceProxy { name: service.to_string(), url: field("URL:").filter(|u| !u.is_empty() && u != "(null)"), on: field("Enabled:").is_some_and(|v| v.eq_ignore_ascii_case("yes")) })
+        let get = |what: &str| output(Command::new("/usr/sbin/networksetup").args([what, service]));
+        let (on, url) = mac_proxy::parse_script(&get("-getautoproxyurl")?);
+        let secure = get("-getsecurewebproxy").ok().and_then(|t| mac_proxy::parse_secure(&t));
+        Ok(ServiceProxy { name: service.to_string(), on, url, secure })
     }
 
-    /// Every enabled service's automatic proxy configuration.
+    /// Every enabled service's proxy setting.
     fn proxy_setting() -> io::Result<ProxySetting> {
         let services = services().iter().map(|s| service_proxy(s)).collect::<io::Result<Vec<_>>>()?;
         let first = services.first().cloned().unwrap_or_default();
         Ok(ProxySetting { flags: first.on as u32, script: first.url, services, ..Default::default() })
     }
 
-    fn service_is_ours(s: &ServiceProxy) -> bool {
-        s.on && s.url.as_deref().is_some_and(is_ours)
-    }
-
-    fn quote(s: &str) -> String {
-        format!("'{}'", s.replace('\'', r"'\''"))
+    fn our_port() -> u16 {
+        crate::config::Config::load().port
     }
 
     /// Run `networksetup` lines; when macOS wants an administrator, through
@@ -591,49 +582,30 @@ mod imp {
         }
     }
 
-    pub fn is_ours(script: &str) -> bool {
-        script.starts_with("http://127.0.0.1:") && script.contains("/gecit.pac")
-    }
-
-    pub fn use_script(script: &str, _server: &str) -> io::Result<Option<ProxySetting>> {
+    /// Point every service at `script`, and its HTTPS proxy at `server`
+    /// (TRustDPI). Returns the setting it replaced, unless that was already
+    /// TRustDPI's.
+    pub fn use_script(script: &str, server: &str) -> io::Result<Option<ProxySetting>> {
+        let port = server.rsplit(':').next().and_then(|p| p.parse().ok()).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no port"))?;
         let before = proxy_setting()?;
-        let all_ours = !before.services.is_empty() && before.services.iter().all(|s| service_is_ours(s) && s.url.as_deref() == Some(script));
-        if !all_ours {
-            let lines: Vec<String> = before
-                .services
-                .iter()
-                .flat_map(|s| [format!("/usr/sbin/networksetup -setautoproxyurl {} {}", quote(&s.name), quote(script)), format!("/usr/sbin/networksetup -setautoproxystate {} on", quote(&s.name))])
-                .collect();
-            networksetup(&lines)?;
-        }
-        Ok((!before.services.iter().any(service_is_ours)).then_some(before))
+        set_restore_at_sign_in(true);
+        networksetup(&before.services.iter().flat_map(|s| s.take(script, port)).collect::<Vec<_>>())?;
+        Ok((!before.services.iter().any(|s| s.any_ours(port))).then_some(before))
     }
 
     /// Each service that still points at TRustDPI goes back to how it was (from
     /// `previous`, per service); one changed meanwhile is left alone.
     pub fn stop_using_script(previous: Option<&ProxySetting>) -> io::Result<()> {
-        let now = proxy_setting()?;
-        let lines: Vec<String> = now
-            .services
-            .iter()
-            // Only services still on TRustDPI's script: one turned off meanwhile stays off.
-            .filter(|s| service_is_ours(s))
-            .flat_map(|s| {
-                let saved = previous.and_then(|p| {
-                    p.services.iter().find(|x| x.name == s.name).cloned().or_else(|| {
-                        // Saved by an older version: one setting for all.
-                        p.services.is_empty().then(|| ServiceProxy { name: s.name.clone(), on: p.flags == 1, url: p.script.clone() })
-                    })
-                });
-                match saved {
-                    Some(p) if p.url.as_deref().is_some_and(|u| !is_ours(u)) => vec![
-                        format!("/usr/sbin/networksetup -setautoproxyurl {} {}", quote(&s.name), quote(p.url.as_deref().unwrap_or_default())),
-                        format!("/usr/sbin/networksetup -setautoproxystate {} {}", quote(&s.name), if p.on { "on" } else { "off" }),
-                    ],
-                    _ => vec![format!("/usr/sbin/networksetup -setautoproxystate {} off", quote(&s.name))],
-                }
+        let port = our_port();
+        let saved = |name: &str| {
+            previous.and_then(|p| {
+                p.services.iter().find(|x| x.name == name).cloned().or_else(|| {
+                    // Saved by an older version: one setting for all.
+                    p.services.is_empty().then(|| ServiceProxy { name: name.to_string(), on: p.flags == 1, url: p.script.clone(), secure: None })
+                })
             })
-            .collect();
+        };
+        let lines: Vec<String> = proxy_setting()?.services.iter().flat_map(|s| s.give_back(saved(&s.name).as_ref(), port)).collect();
         networksetup(&lines)
     }
 
@@ -663,15 +635,47 @@ mod imp {
     }
 
     /// Quit Discord and open it again with TRustDPI as its proxy (`in_tray`:
-    /// in the background, as at login).
+    /// in the background, as at login): `--proxy-server` for the app, and the
+    /// proxy variables for its updater, which reads neither that nor the PAC
+    /// file.
     pub fn restart_discord(d: &Discord, port: u16, in_tray: bool) -> io::Result<()> {
-        let _ = Command::new("/usr/bin/pkill").args(["-x", d.exe]).output();
-        std::thread::sleep(std::time::Duration::from_millis(1200));
-        let mut open = Command::new("/usr/bin/open");
-        if in_tray {
-            open.arg("-g");
+        let running = || Command::new("/usr/bin/pgrep").args(["-x", d.exe]).output().is_ok_and(|o| o.status.success());
+        let quit = |signal: &str| {
+            let _ = Command::new("/usr/bin/pkill").args([signal, "-x", d.exe]).output();
+            for _ in 0..25 {
+                if !running() {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+        };
+        // Still there, `open` would only bring it forward, as it is.
+        if running() {
+            quit("-TERM");
+            if running() {
+                quit("-KILL");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
         }
-        open.arg("-a").arg(&d.dir).args(["--args", &format!("--proxy-server=http://127.0.0.1:{port}")]).spawn()?;
+        let proxy = format!("http://127.0.0.1:{port}");
+        let open = |env: bool| {
+            let mut open = Command::new("/usr/bin/open");
+            if in_tray {
+                open.arg("-g");
+            }
+            if env {
+                for var in ["HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY"] {
+                    open.args(["--env", &format!("{var}={proxy}")]);
+                }
+                open.args(["--env", "NO_PROXY=localhost,127.0.0.1"]);
+            }
+            output(open.arg("-a").arg(&d.dir).args(["--args", &format!("--proxy-server={proxy}")]))
+        };
+        // An older macOS's `open` may not know --env; Discord must come back.
+        open(true).or_else(|e| {
+            log::warn!("{}: couldn't open with the proxy variables ({e}); without them", d.name);
+            open(false)
+        })?;
         Ok(())
     }
 
@@ -727,7 +731,8 @@ mod imp {
 
     pub fn snapshot() -> io::Result<Option<ProxySetting>> {
         let now = proxy_setting()?;
-        Ok((!now.services.iter().any(service_is_ours)).then_some(now))
+        let port = our_port();
+        Ok((!now.services.iter().any(|s| s.any_ours(port))).then_some(now))
     }
 
     /// Another automatic proxy configuration (not TRustDPI's) on an enabled
@@ -738,51 +743,141 @@ mod imp {
     }
 
     pub fn proxy_is_ours() -> bool {
-        proxy_setting().is_ok_and(|s| s.services.iter().any(service_is_ours))
+        let port = our_port();
+        proxy_setting().is_ok_and(|s| s.services.iter().any(|s| s.any_ours(port)))
     }
 
-    // macOS falls back to a direct connection when the setup script can't
-    // be fetched, so a TRustDPI that's gone doesn't cut the internet there.
-    pub fn set_restore_at_sign_in(_: bool) {}
-    pub fn start_guard() {}
-    pub fn wait_for_exit(_: u32) {}
+    // ---- When TRustDPI doesn't close the usual way ----
+    //
+    // As on Windows: the HTTPS proxy has no fallback, so left pointing at a
+    // TRustDPI that's gone it means no internet. The guard puts it back after
+    // a crash; for a power cut, a LaunchAgent does at the next login.
+
+    /// The LaunchAgent stays once written (it does nothing while the setting
+    /// isn't TRustDPI's): macOS announces every one that's added.
+    pub fn set_restore_at_sign_in(on: bool) {
+        if on {
+            if let Err(e) = write_agent("dev.gecit.restore", &["--restore-proxy", "--at-sign-in"]) {
+                log::warn!("couldn't set the proxy setting to be put back at login: {e}");
+            }
+        }
+    }
+
+    /// Start the guard: it holds the other end of a pipe that closes when
+    /// this process ends, however it does. In a process group of its own,
+    /// as launchd ends the rest of a login item's group with it.
+    pub fn start_guard() {
+        use std::os::unix::process::CommandExt;
+        use std::process::Stdio;
+        let Ok(exe) = std::env::current_exe() else { return };
+        match Command::new(exe).args(["--guard", &std::process::id().to_string()]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0).spawn() {
+            // Never closed by hand: open for as long as this process lives.
+            Ok(mut child) => std::mem::forget(child.stdin.take()),
+            Err(e) => log::warn!("couldn't start the guard: {e}"),
+        }
+    }
+
+    /// Block until the process that started this guard has ended.
+    pub fn wait_for_exit(_: u32) {
+        let _ = io::copy(&mut io::stdin(), &mut io::sink());
+    }
 
     pub fn tint_title_bar(_: *mut core::ffi::c_void, _: bool) {}
 
     // ---- Start at login (a LaunchAgent) ----
 
-    fn agent() -> Option<PathBuf> {
-        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/LaunchAgents/dev.gecit.app.plist"))
+    fn agent(label: &str) -> Option<PathBuf> {
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join(format!("Library/LaunchAgents/{label}.plist")))
     }
 
+    /// Run this program with `args` at login; not written again when it's
+    /// there already.
+    fn write_agent(label: &str, args: &[&str]) -> io::Result<()> {
+        let path = agent(label).ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home folder"))?;
+        let exe = std::env::current_exe()?.display().to_string();
+        let escape = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+        let program: String = [exe.as_str()].iter().chain(args).map(|a| format!("<string>{}</string>", escape(a))).collect();
+        let plist = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+             <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+             <plist version=\"1.0\"><dict>\n\
+             <key>Label</key><string>{label}</string>\n\
+             <key>ProgramArguments</key><array>{program}</array>\n\
+             <key>RunAtLoad</key><true/>\n\
+             </dict></plist>\n"
+        );
+        if std::fs::read_to_string(&path).is_ok_and(|now| now == plist) {
+            return Ok(());
+        }
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(&path, plist)
+    }
+
+    const AUTOSTART: &str = "dev.gecit.app";
+
     pub fn autostart() -> bool {
-        agent().is_some_and(|p| p.is_file())
+        agent(AUTOSTART).is_some_and(|p| p.is_file())
     }
 
     pub fn set_autostart(on: bool) -> io::Result<()> {
-        let path = agent().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home folder"))?;
         if on {
-            let exe = std::env::current_exe()?;
-            let escape = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-            let plist = format!(
-                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
-                 <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
-                 <plist version=\"1.0\"><dict>\n\
-                 <key>Label</key><string>dev.gecit.app</string>\n\
-                 <key>ProgramArguments</key><array><string>{}</string><string>--minimized</string></array>\n\
-                 <key>RunAtLoad</key><true/>\n\
-                 </dict></plist>\n",
-                escape(&exe.display().to_string())
-            );
-            if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir)?;
+            return write_agent(AUTOSTART, &["--minimized"]);
+        }
+        let path = agent(AUTOSTART).ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home folder"))?;
+        match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    }
+
+    /// These change the Mac they run on; CI runs them (`--ignored`).
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        #[ignore]
+        fn mac_proxy_setting_there_and_back() {
+            let port = our_port();
+            let before = proxy_setting().unwrap();
+            assert!(!before.services.is_empty());
+            let saved = use_script(&format!("http://127.0.0.1:{port}/gecit.pac"), &format!("127.0.0.1:{port}")).unwrap();
+            let during = proxy_setting().unwrap();
+            let undone = stop_using_script(saved.as_ref());
+            assert!(during.services.iter().all(|s| s.script_ours() && s.secure_ours(port)), "{during:?}");
+            undone.unwrap();
+            assert!(!proxy_is_ours());
+            for (a, b) in before.services.iter().zip(proxy_setting().unwrap().services) {
+                assert_eq!((a.on, a.secure.as_ref().map(|s| s.on)), (b.on, b.secure.as_ref().map(|s| s.on)), "{}", a.name);
             }
-            std::fs::write(&path, plist)
-        } else {
-            match std::fs::remove_file(&path) {
-                Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-                _ => Ok(()),
+        }
+
+        /// A stand-in Discord.app that writes down what it was opened with.
+        #[test]
+        #[ignore]
+        fn mac_discord_gets_the_proxy() {
+            use std::os::unix::fs::PermissionsExt;
+            let root = std::env::temp_dir().join(format!("gecit-test-{}", std::process::id()));
+            let dir = root.join("GecitFakeDiscord.app");
+            let (exe, out) = (dir.join("Contents/MacOS/GecitFakeDiscord"), root.join("out"));
+            std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+            std::fs::write(dir.join("Contents/Info.plist"), "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict><key>CFBundleExecutable</key><string>GecitFakeDiscord</string><key>CFBundleIdentifier</key><string>dev.gecit.fakediscord</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>").unwrap();
+            std::fs::write(&exe, format!("#!/bin/sh\necho \"$HTTPS_PROXY $1\" > '{}'\n", out.display())).unwrap();
+            std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let opened = restart_discord(&Discord { name: "Discord", dir, exe: "GecitFakeDiscord" }, 10801, false);
+            let mut got = String::new();
+            for _ in 0..50 {
+                got = std::fs::read_to_string(&out).unwrap_or_default();
+                if got.ends_with('\n') {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(200));
             }
+            let _ = std::fs::remove_dir_all(&root);
+            opened.unwrap();
+            assert_eq!(got.trim(), "http://127.0.0.1:10801 --proxy-server=http://127.0.0.1:10801");
         }
     }
 }
