@@ -24,7 +24,7 @@ Approved by the owner on 2026-12-13. This document separates what users see (ren
 | Config/log folder | `%APPDATA%\Gecit`, `~/Library/Application Support/Gecit` | User settings and the saved proxy setting to restore. |
 | Registry | `HKCU\…\Run\Gecit`, `RunOnce\GecitProxy` | Autostart and crash recovery of existing installs. |
 | Release asset names | `Gecit-Setup-<v>.exe`, `gecit-<v>-portable.exe`, `Gecit-<v>-macOS.dmg` (+ `.sha256`) | `update.rs` `file_name()` in every installed version looks for these; renaming breaks auto-update for everyone. |
-| Repository / release source | `github.com/emirhankiziloglu/gecit` | Installed updaters ask this repo's `releases/latest`. GitHub redirects a renamed repo's API, but that must be verified before relying on it. |
+| Repository / release source | `github.com/emirhankiziloglu/trustdpi` (renamed 2026-12-21) | Installed copies up to 0.11.2 ask the old `emirhankiziloglu/gecit`; GitHub redirects them. Verified after the rename: a real 0.10.7 portable updated itself to 0.11.2. **Never create a new repository named `gecit` on this account**: it would end the redirect and those copies would stop finding updates. |
 | CLI | `gecit --…` | The exe is still `gecit.exe`. |
 | Temp/update paths | `%TEMP%\gecit-update`, `gecit.old.exe`, `Gecit.app.new/.old` | Internal; leftovers of older versions are cleaned by name. |
 
@@ -32,7 +32,7 @@ Approved by the owner on 2026-12-13. This document separates what users see (ren
 
 1. **Exe/installer rename (`trustdpi.exe`, install folder `TRustDPI`)**: needs an NSIS hook that finds the old `Gecit` install, moves settings (they're in `%APPDATA%\Gecit`, which can stay), removes the old Start-menu entry and uninstall key, and rewrites the Run/RunOnce values to the new exe. Plus a `gecit.exe` shim or alias for the CLI. Test: upgrade from 0.10.x setup and portable, uninstall, autostart, guard.
 2. **Asset rename**: publish both the old and the new asset names for at least one release, so old updaters still find theirs, then switch `file_name()` in a version people have installed.
-3. **Repository rename** to `emirhankiziloglu/trustdpi`: owner action. Then verify the API redirect for `releases/latest` from an old build before removing the old slug from code.
+3. ~~**Repository rename** to `emirhankiziloglu/trustdpi`~~: done on 2026-12-21, redirect verified from a 0.10.7 build.
 4. **Name clearance**: GitHub, crates.io, npm, domains, app stores, TÜRKPATENT/EUIPO/WIPO not yet checked; see `docs/next-release-checklist.md`. Nothing has been registered or bought.
 5. **Domain** `trustdpi.com`: not checked, not registered.
 

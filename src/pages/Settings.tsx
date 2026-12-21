@@ -12,7 +12,7 @@ import NetworksSection from './NetworksSection';
 import BenchRow from './BenchRow';
 import DiagnosticsDialog from '../DiagnosticsDialog';
 
-const REPO = 'https://github.com/emirhankiziloglu/gecit';
+const REPO = 'https://github.com/emirhankiziloglu/trustdpi';
 
 export default function Settings({ state, refresh }: PageProps) {
   const t = useT();

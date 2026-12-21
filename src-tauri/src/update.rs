@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-const REPO: &str = "emirhankiziloglu/gecit";
+const REPO: &str = "emirhankiziloglu/trustdpi";
 
 /// What the window shows.
 #[derive(Clone, Serialize)]
@@ -149,7 +149,7 @@ fn file_name(kind: &Kind, version: &str) -> String {
 
 fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
-        .user_agent(concat!("Gecit/", env!("CARGO_PKG_VERSION"), " (+https://github.com/emirhankiziloglu/gecit)"))
+        .user_agent(concat!("Gecit/", env!("CARGO_PKG_VERSION"), " (+https://github.com/emirhankiziloglu/trustdpi)"))
         .connect_timeout(Duration::from_secs(15))
         // Any read (headers, checksum, a chunk) stalled this long fails.
         .read_timeout(Duration::from_secs(30))

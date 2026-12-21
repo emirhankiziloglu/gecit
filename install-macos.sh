@@ -1,13 +1,13 @@
 #!/bin/bash
 # TRustDPI for macOS: downloads the latest release, copies it to Applications and opens it.
 #
-#   curl -fsSL https://raw.githubusercontent.com/emirhankiziloglu/gecit/main/install-macos.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/emirhankiziloglu/trustdpi/main/install-macos.sh | bash
 #
 # Files downloaded with curl carry no quarantine flag, so macOS opens TRustDPI without the
 # "Apple could not verify" warning that a browser download triggers.
 set -euo pipefail
 
-repo="emirhankiziloglu/gecit"
+repo="emirhankiziloglu/trustdpi"
 
 say() { printf '\033[1mTRustDPI:\033[0m %s\n' "$1"; }
 

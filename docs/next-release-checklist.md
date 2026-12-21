@@ -17,7 +17,7 @@ Nothing here has been pushed or released; the `trustdpi-next` branch is local un
    - Key rotation: add the new public key next to the old one in `RELEASE_KEYS`, release, then switch the secret, then drop the old key a release later.
 2. **Authenticode (Windows) and notarization (macOS):** no certificates; SmartScreen and Gatekeeper warnings stay. Don't suppress them.
 3. **Name clearance:** check `TRustDPI` on GitHub, crates.io, npm, the Microsoft Store/App Store, `trustdpi.com`, and TÜRKPATENT / EUIPO / WIPO; record results and date here. Nothing registered or bought.
-4. **Remote rename** of the repository: see `docs/rebrand-migration.md`, "Still to do".
+4. ~~**Remote rename** of the repository~~: done on 2026-12-21 (`docs/rebrand-migration.md`).
 
 ## Verification matrix (run before tagging)
 

@@ -10,7 +10,7 @@
 **Discord ve engelli siteler için DPI aşımı. Tek küçük program, Rust ile yazıldı.**<br>
 Servis yok, sürücü yok, DLL enjeksiyonu yok, yönetici izni yok.
 
-[İndir](https://github.com/emirhankiziloglu/gecit/releases/latest) · [Nasıl çalışır](#nasıl-çalışır) · [SSS](#sss) · [English](#english)
+[İndir](https://github.com/emirhankiziloglu/trustdpi/releases/latest) · [Nasıl çalışır](#nasıl-çalışır) · [SSS](#sss) · [English](#english)
 
 Yapımcı: **[Emirhan Kızıloğlu](https://emirhankiziloglu.com)** · [emirhankiziloglu.com](https://emirhankiziloglu.com)
 
@@ -44,7 +44,7 @@ TRustDPI aynı işi tek bir exe ile yapıyor:
 
 ## Kullanım
 
-1. [Releases](https://github.com/emirhankiziloglu/gecit/releases/latest) sayfasından **`Gecit-Setup-<sürüm>.exe`**'yi
+1. [Releases](https://github.com/emirhankiziloglu/trustdpi/releases/latest) sayfasından **`Gecit-Setup-<sürüm>.exe`**'yi
    indirip çalıştır. Yönetici izni istemez; TRustDPI'ı senin hesabına kurar, Başlat menüsüne ekler ve
    güncellemede aynı yere yazar. Kaldırınca Windows proxy ayarını ve "Windows açılınca başlat"ı geri alır.
    Kurulum istemiyorsan aynı sayfadaki **`gecit-<sürüm>-portable.exe`** tek başına çalışır.
@@ -91,7 +91,7 @@ Apple Silicon ve Intel Mac'lerde çalışır (macOS 11 ve sonrası). En kolay yo
 yapıştır, Enter'a bas. Son sürümü indirir, Uygulamalar'a koyar ve açar; güncellemek için de aynı komut:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/emirhankiziloglu/gecit/main/install-macos.sh | bash
+curl -fsSL https://raw.githubusercontent.com/emirhankiziloglu/trustdpi/main/install-macos.sh | bash
 ```
 
 Release sayfasındaki **`Gecit-<sürüm>-macOS.dmg`** dosyasını tarayıcıdan indirirsen macOS
@@ -105,7 +105,7 @@ Release sayfasındaki **`Gecit-<sürüm>-macOS.dmg`** dosyasını tarayıcıdan 
 Diğer notlar:
 
 - Sistem proxy ayarını değiştirirken macOS bir kez yönetici parolanı sorabilir.
-- Mac sürümü yeni; sorun görürsen [bildir](https://github.com/emirhankiziloglu/gecit/issues).
+- Mac sürümü yeni; sorun görürsen [bildir](https://github.com/emirhankiziloglu/trustdpi/issues).
 
 ### Diğer uygulamalar
 
@@ -362,7 +362,7 @@ Voice audio (UDP) goes directly, and blocks on Discord's IP addresses can't be b
 without the "Apple could not verify" warning a browser download gets, since the app isn't notarized:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/emirhankiziloglu/gecit/main/install-macos.sh | bash
+curl -fsSL https://raw.githubusercontent.com/emirhankiziloglu/trustdpi/main/install-macos.sh | bash
 ```
 
 If you already downloaded the `.dmg`, use **System Settings → Privacy & Security → Open Anyway**, or run

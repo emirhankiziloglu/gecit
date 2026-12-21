@@ -317,7 +317,7 @@ const mockState: GecitState = {
   close_to_tray: true,
   auto_update: true,
   restart_discord_at_start: true,
-  update: { status: 'idle', latest: '0.10.8', page: 'https://github.com/emirhankiziloglu/gecit/releases/latest', progress: null, error: null, checked_at: now - 60_000, can_install: true, verification: 'checksum' },
+  update: { status: 'idle', latest: '0.10.8', page: 'https://github.com/emirhankiziloglu/trustdpi/releases/latest', progress: null, error: null, checked_at: now - 60_000, can_install: true, verification: 'checksum' },
   language: 'tr',
   theme: 'system',
   domains: ['discord.com', 'discordapp.com', 'discordapp.net', 'discord.gg', 'discord.media', 'discordcdn.com', 'roblox.com', 'rbxcdn.com', 'wattpad.com'],
