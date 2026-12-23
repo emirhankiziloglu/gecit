@@ -4,8 +4,6 @@
 
 # TRustDPI
 
-*Eski adıyla Geçit · formerly Geçit*
-
 **Built in Rust. Designed for freedom.** Açık kaynak, uyarlanabilir DPI aşımı.<br>
 **Discord ve engelli siteler için DPI aşımı. Tek küçük program, Rust ile yazıldı.**<br>
 Servis yok, sürücü yok, DLL enjeksiyonu yok, yönetici izni yok.
@@ -44,10 +42,10 @@ TRustDPI aynı işi tek bir exe ile yapıyor:
 
 ## Kullanım
 
-1. [Releases](https://github.com/emirhankiziloglu/trustdpi/releases/latest) sayfasından **`Gecit-Setup-<sürüm>.exe`**'yi
+1. [Releases](https://github.com/emirhankiziloglu/trustdpi/releases/latest) sayfasından **`TRustDPI-Setup-<sürüm>.exe`**'yi
    indirip çalıştır. Yönetici izni istemez; TRustDPI'ı senin hesabına kurar, Başlat menüsüne ekler ve
    güncellemede aynı yere yazar. Kaldırınca Windows proxy ayarını ve "Windows açılınca başlat"ı geri alır.
-   Kurulum istemiyorsan aynı sayfadaki **`gecit-<sürüm>-portable.exe`** tek başına çalışır.
+   Kurulum istemiyorsan aynı sayfadaki **`TRustDPI-<sürüm>-portable.exe`** tek başına çalışır.
    (İmzalı değil; SmartScreen uyarırsa **Ek bilgi → Yine de çalıştır**.)
 2. TRustDPI kendini test eder, işe yarayan yöntemi seçer ve Windows'un proxy ayarını kendine yönlendirir.
    Varsayılan olarak **her site** TRustDPI'dan geçer (yerel ağ hariç), SplitWire'daki ByeDPI tüneli gibi;
@@ -94,7 +92,7 @@ yapıştır, Enter'a bas. Son sürümü indirir, Uygulamalar'a koyar ve açar; g
 curl -fsSL https://raw.githubusercontent.com/emirhankiziloglu/trustdpi/main/install-macos.sh | bash
 ```
 
-Release sayfasındaki **`Gecit-<sürüm>-macOS.dmg`** dosyasını tarayıcıdan indirirsen macOS
+Release sayfasındaki **`TRustDPI-<sürüm>-macOS.dmg`** dosyasını tarayıcıdan indirirsen macOS
 **"Apple, Gecit öğesinin… doğrulayamadı"** deyip açmaz, çünkü TRustDPI Apple'ın ücretli onayından
 (notarization) geçmedi. O zaman:
 
@@ -305,7 +303,7 @@ Yapımcı: [Emirhan Kızıloğlu](https://emirhankiziloglu.com) · Lisans: [MIT]
 <a id="english"></a>
 ## English
 
-**TRustDPI** ("passage" in Turkish) gets Discord and other SNI-filtered sites past Turkey's DPI from one
+**TRustDPI** gets Discord and other SNI-filtered sites past Türkiye's DPI from one
 small Rust program: no services, drivers, DLL injection or administrator rights.
 
 - A local SOCKS5 + HTTP proxy (`127.0.0.1:10801`) that sends each connection's TLS ClientHello split

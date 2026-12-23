@@ -163,7 +163,7 @@ export default function Sites({ state, refresh, go }: PageProps) {
           />
         ) : (
           <>
-            <Section title={t('Hazır listeler', 'Presets')} description={t('Türkiye’de engellenen ve TRustDPI’ın aşabildiği servisler.', 'Services blocked in Turkey that TRustDPI can get past.')}>
+            <Section title={t('Hazır listeler', 'Presets')} description={t('Türkiye’de engellenen ve TRustDPI’ın aşabildiği servisler.', 'Services blocked in Türkiye that TRustDPI can get past.')}>
               {GROUPS.map((g, i) => {
                 const listed = g.domains.filter((d) => state.domains.includes(d)).length;
                 const on = listed === g.domains.length;

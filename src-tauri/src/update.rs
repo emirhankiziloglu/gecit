@@ -141,10 +141,26 @@ fn kind() -> Option<Kind> {
 /// The release file a `kind` copy updates from.
 fn file_name(kind: &Kind, version: &str) -> String {
     match kind {
+        Kind::Setup(_) => format!("TRustDPI-Setup-{version}.exe"),
+        Kind::Portable(_) => format!("TRustDPI-{version}-portable.exe"),
+        Kind::MacApp(_) => format!("TRustDPI-{version}-macOS.dmg"),
+    }
+}
+
+/// The same file's name in releases up to 0.11.2. Copies that old look for
+/// nothing else, so release.yml still publishes these names too.
+fn old_file_name(kind: &Kind, version: &str) -> String {
+    match kind {
         Kind::Setup(_) => format!("Gecit-Setup-{version}.exe"),
         Kind::Portable(_) => format!("gecit-{version}-portable.exe"),
         Kind::MacApp(_) => format!("Gecit-{version}-macOS.dmg"),
     }
+}
+
+/// This copy's file among a release's: its name and address. The old name
+/// is used when the release has only that.
+fn pick_file(kind: &Kind, version: &str, url_of: impl Fn(&str) -> Option<String>) -> Option<(String, String)> {
+    [file_name(kind, version), old_file_name(kind, version)].into_iter().find_map(|name| url_of(&name).map(|url| (name, url)))
 }
 
 fn client() -> Result<reqwest::Client, String> {
@@ -206,7 +222,7 @@ async fn latest() -> Result<Option<Found>, String> {
     }
     let assets = release["assets"].as_array().cloned().unwrap_or_default();
     let url_of = |name: &str| assets.iter().find(|a| a["name"].as_str() == Some(name)).and_then(|a| a["browser_download_url"].as_str()).map(str::to_string);
-    let file = kind().map(|k| file_name(&k, &version)).and_then(|name| Some((name.clone(), url_of(&name)?)));
+    let file = kind().and_then(|k| pick_file(&k, &version, url_of));
     let checksum = file.as_ref().and_then(|(name, _)| url_of(&format!("{name}.sha256")));
     let manifest = url_of(MANIFEST).zip(url_of(&format!("{MANIFEST}.minisig")));
     let page = release["html_url"].as_str().map_or_else(|| format!("https://github.com/{REPO}/releases/latest"), str::to_string);
@@ -619,9 +635,19 @@ mod tests {
 
     #[test]
     fn file_names_match_the_release() {
-        assert_eq!(file_name(&Kind::Setup(PathBuf::new()), "0.8.0"), "Gecit-Setup-0.8.0.exe");
-        assert_eq!(file_name(&Kind::Portable(PathBuf::new()), "0.8.0"), "gecit-0.8.0-portable.exe");
-        assert_eq!(file_name(&Kind::MacApp(PathBuf::new()), "0.8.0"), "Gecit-0.8.0-macOS.dmg");
+        for (kind, new, old) in [
+            (Kind::Setup(PathBuf::new()), "TRustDPI-Setup-0.8.0.exe", "Gecit-Setup-0.8.0.exe"),
+            (Kind::Portable(PathBuf::new()), "TRustDPI-0.8.0-portable.exe", "gecit-0.8.0-portable.exe"),
+            (Kind::MacApp(PathBuf::new()), "TRustDPI-0.8.0-macOS.dmg", "Gecit-0.8.0-macOS.dmg"),
+        ] {
+            let release = |names: &'static [&'static str]| move |n: &str| names.contains(&n).then(|| format!("https://x/{n}"));
+            let both: &'static [&'static str] = Box::leak(Box::new([old, new]));
+            let only_old: &'static [&'static str] = Box::leak(Box::new([old]));
+            let found = |n: &str| Some((n.to_string(), format!("https://x/{n}")));
+            assert_eq!(pick_file(&kind, "0.8.0", release(both)), found(new));
+            assert_eq!(pick_file(&kind, "0.8.0", release(only_old)), found(old));
+            assert_eq!(pick_file(&kind, "0.8.0", release(&[])), None);
+        }
     }
 
     #[test]

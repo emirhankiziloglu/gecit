@@ -31,7 +31,7 @@ Nothing here has been pushed or released; the `trustdpi-next` branch is local un
 | Upgrade from 0.10.x setup | in-app Update from 0.10.7 | installs over `%LOCALAPPDATA%\Gecit`, reopens, settings kept, one Start-menu entry |
 | Upgrade from portable | `gecit --update` on a portable copy | exe replaced, old copy cleaned next start |
 | Crash recovery | end the window process in Task Manager | proxy setting back within ~3 s |
-| Discord sign-in race | close Geçit and Discord, start Discord, then `gecit.exe --minimized` | Discord restarted in the tray through TRustDPI |
+| Discord sign-in race | close TRustDPI and Discord, start Discord, then `gecit.exe --minimized` | Discord restarted in the tray through TRustDPI |
 | Network change | WARP on, then off | "network changed" + re-test in the log both ways |
 | macOS | CI `macos` + `macos-install` jobs | green; a real Mac still needed for the proxy restore |
 | Route policy | `gecit --why discord.com`, `--why intranet`, `--why store.steampowered.com` with Gaming Safe Mode on | through TRustDPI (all sites) / local / Gaming Safe Mode |

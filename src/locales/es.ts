@@ -182,7 +182,7 @@ const es: Record<string, string> = {
   "Default list restored": "Lista predeterminada restaurada",
   "Reset to default": "Restablecer",
   "Presets": "Listas listas para usar",
-  "Services blocked in Turkey that TRustDPI can get past.": "Servicios bloqueados en Turquía que TRustDPI puede esquivar.",
+  "Services blocked in Türkiye that TRustDPI can get past.": "Servicios bloqueados en Turquía que TRustDPI puede esquivar.",
   "{listed} of {total} domains listed, turning this on adds the rest": "{listed} de {total} dominios en la lista; al activarlo se añaden los demás",
   "{site} removed": "{site} eliminado",
   "All sites": "Todos los sitios",

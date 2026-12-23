@@ -4,7 +4,7 @@ use crate::engine::desync::Strategy;
 use crate::system::ProxySetting;
 use std::path::PathBuf;
 
-/// Sites blocked in Turkey that TRustDPI's way gets past (SNI filtering).
+/// Sites blocked in Türkiye that TRustDPI's way gets past (SNI filtering).
 pub const DEFAULT_DOMAINS: &[&str] = &[
     // Discord
     "discord.com",

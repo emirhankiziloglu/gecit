@@ -17,7 +17,7 @@ fn detect() -> &'static str {
     #[cfg(windows)]
     unsafe {
         use windows_sys::Win32::Globalization::*;
-        // Primary language ids: 0x1f Turkish, 0x19 Russian, 0x0a Spanish. GeoID 235 is Turkey.
+        // Primary language ids: 0x1f Turkish, 0x19 Russian, 0x0a Spanish. GeoID 235 is Türkiye.
         let ui = GetUserDefaultUILanguage() & 0x3ff;
         if ui == 0x1f || GetUserDefaultLCID() & 0x3ff == 0x1f || GetUserGeoID(GEOCLASS_NATION) == 235 {
             return "tr";

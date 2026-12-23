@@ -1,7 +1,7 @@
 # ADR 0001 — TRustDPI: boundaries, threat model, dependencies
 
 - Status: accepted (2026-12-13)
-- Context: the TRustDPI brief (rebrand of Geçit, P0 features). This records what the product is and isn't, so new features don't drift.
+- Context: the TRustDPI brief (P0 features). This records what the product is and isn't, so new features don't drift.
 
 ## What it is
 
@@ -17,7 +17,7 @@ A user-space, driverless local proxy (HTTP CONNECT + SOCKS5 on 127.0.0.1) that t
 
 | Asset | Threat | Control |
 |---|---|---|
-| The user's internet | Geçit dies with the system proxy pointing at it | Guard process, RunOnce, installer restore, restore-before-stop |
+| The user's internet | TRustDPI dies with the system proxy pointing at it | Guard process, RunOnce, installer restore, restore-before-stop |
 | Local network devices | A website uses a name resolving to 192.168.x through the proxy (bypassing the browser's private-network checks) | Names resolving only to local addresses are refused unless pinned in hosts or excluded (`proxy::connect`) |
 | Site lists / settings | DNS rebinding page reads the PAC file | PAC/status served only for Host 127.0.0.1/localhost/::1 |
 | Updates | Swapped release asset | SHA-256 per asset; a minisign-signed manifest (names, sizes, hashes) checked against keys built into the app once the owner's key exists; CI signs the files as built in the run, and fails if the app expects a signature and the key is missing |

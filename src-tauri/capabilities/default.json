@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What Geçit's window may use",
+  "description": "What TRustDPI's window may use",
   "windows": [
     "main"
   ],

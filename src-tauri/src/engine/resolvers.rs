@@ -23,7 +23,7 @@ pub const PRESETS: [(&str, &str); 5] = [
     ("NextDNS", "https://dns.nextdns.io/dns-query"),
 ];
 
-/// The default set: as Geçit always used.
+/// The default set: as TRustDPI always used.
 pub fn default_urls() -> Vec<String> {
     PRESETS[..3].iter().map(|(_, u)| u.to_string()).collect()
 }

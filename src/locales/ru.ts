@@ -182,7 +182,7 @@ const ru: Record<string, string> = {
   "Default list restored": "Стандартный список восстановлен",
   "Reset to default": "Сбросить к стандартному",
   "Presets": "Готовые списки",
-  "Services blocked in Turkey that TRustDPI can get past.": "Сервисы, заблокированные в Турции, которые TRustDPI может обойти.",
+  "Services blocked in Türkiye that TRustDPI can get past.": "Сервисы, заблокированные в Турции, которые TRustDPI может обойти.",
   "{listed} of {total} domains listed, turning this on adds the rest": "В списке {listed} из {total} доменов; при включении добавятся остальные",
   "{site} removed": "{site} удалён",
   "All sites": "Все сайты",

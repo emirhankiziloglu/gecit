@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! TRustDPI: gets Discord (and other sites blocked by SNI filtering) past
-//! Turkey's DPI, from one small program with no services, drivers or
+//! Türkiye's DPI, from one small program with no services, drivers or
 //! administrator rights. See README.md.
 
 mod bench;

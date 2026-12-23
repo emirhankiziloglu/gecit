@@ -31,8 +31,13 @@ jobs:
         run: |
           $v = "${{ github.ref_name }}".TrimStart('v')
           New-Item -ItemType Directory dist-release | Out-Null
-          Copy-Item "src-tauri/target/release/bundle/nsis/Gecit_${v}_x64-setup.exe" "dist-release/Gecit-Setup-$v.exe"
-          Copy-Item src-tauri/target/release/gecit.exe "dist-release/gecit-$v-portable.exe"
+          # Under the old names too: copies up to 0.11.2 update from nothing else.
+          foreach ($name in "TRustDPI-Setup-$v.exe", "Gecit-Setup-$v.exe") {
+            Copy-Item "src-tauri/target/release/bundle/nsis/Gecit_${v}_x64-setup.exe" "dist-release/$name"
+          }
+          foreach ($name in "TRustDPI-$v-portable.exe", "gecit-$v-portable.exe") {
+            Copy-Item src-tauri/target/release/gecit.exe "dist-release/$name"
+          }
           foreach ($f in Get-ChildItem dist-release -Filter *.exe) {
             $hash = (Get-FileHash -Algorithm SHA256 $f.FullName).Hash.ToLower()
             [IO.File]::WriteAllText("$($f.FullName).sha256", "$hash  $($f.Name)`n")
@@ -51,7 +56,11 @@ jobs:
         run: |
           # A draft until the Mac app is in it too: TRustDPI offers an update
           # only once every platform's file is there.
-          gh release create "${{ github.ref_name }}" (Get-ChildItem dist-release | ForEach-Object FullName) `
+          # The old names are labelled on the page (a label leaves the name as is).
+          $files = Get-ChildItem dist-release | ForEach-Object {
+            if ($_.Name -like 'gecit*') { "$($_.FullName)#Yalnızca eski sürümlerin güncellemesi için / for old versions' updater: $($_.Name)" } else { $_.FullName }
+          }
+          gh release create "${{ github.ref_name }}" $files `
             --title "TRustDPI ${{ github.ref_name }}" --generate-notes --draft
 
   macos:
@@ -80,9 +89,19 @@ jobs:
         run: |
           v="${GITHUB_REF_NAME#v}"
           mkdir -p dist-mac
-          cp "src-tauri/target/universal-apple-darwin/release/bundle/dmg/Gecit_${v}_universal.dmg" "dist-mac/Gecit-${v}-macOS.dmg"
-          (cd dist-mac && shasum -a 256 "Gecit-${v}-macOS.dmg" > "Gecit-${v}-macOS.dmg.sha256")
-          gh release upload "$GITHUB_REF_NAME" dist-mac/*
+          files=()
+          # Under the old name too, labelled, as for Windows.
+          for name in "TRustDPI-${v}-macOS.dmg" "Gecit-${v}-macOS.dmg"; do
+            cp "src-tauri/target/universal-apple-darwin/release/bundle/dmg/Gecit_${v}_universal.dmg" "dist-mac/$name"
+            (cd dist-mac && shasum -a 256 "$name" > "$name.sha256")
+            for f in "$name" "$name.sha256"; do
+              case "$f" in
+                Gecit*) files+=("dist-mac/$f#Yalnızca eski sürümlerin güncellemesi için / for old versions' updater: $f") ;;
+                *) files+=("dist-mac/$f") ;;
+              esac
+            done
+          done
+          gh release upload "$GITHUB_REF_NAME" "${files[@]}"
       - uses: actions/download-artifact@v4
         with:
           name: windows-release
@@ -107,12 +126,13 @@ jobs:
           fi
           brew install minisign
           v="${GITHUB_REF_NAME#v}"
-          cp "dist-mac/Gecit-${v}-macOS.dmg" signing/
+          cp dist-mac/*.dmg signing/
           cd signing
           python3 - "$v" <<'PY'
           import hashlib, json, os, sys
           v = sys.argv[1]
-          files = [f"Gecit-Setup-{v}.exe", f"gecit-{v}-portable.exe", f"Gecit-{v}-macOS.dmg"]
+          files = [f"TRustDPI-Setup-{v}.exe", f"TRustDPI-{v}-portable.exe", f"TRustDPI-{v}-macOS.dmg",
+                   f"Gecit-Setup-{v}.exe", f"gecit-{v}-portable.exe", f"Gecit-{v}-macOS.dmg"]
           missing = [f for f in files if not os.path.isfile(f)]
           if missing:
               sys.exit(f"missing build files: {missing}")
