@@ -159,14 +159,23 @@ pub fn status_of(head: &[u8]) -> Option<u16> {
 /// do HTTPS or answered with an error, in which case the caller goes on over
 /// plain HTTP.
 pub async fn try_https(host: &str, request: &str, strategy: Strategy) -> Option<(Upgraded, Vec<u8>)> {
-    if no_https_recently(host) {
+    if connectivity_check(host) || no_https_recently(host) {
         return None;
     }
     let result = attempt(host, request, strategy).await;
-    if result.is_none() {
+    // With DoH out nothing was tried: that says nothing about the server.
+    if result.is_none() && !doh::out() {
         remember_no_https(host);
     }
     result
+}
+
+/// Addresses systems and browsers fetch over plain HTTP to notice a Wi-Fi's
+/// sign-in page: over HTTPS the redirect to it would never come.
+fn connectivity_check(host: &str) -> bool {
+    const CHECKS: [&str; 7] = ["msftconnecttest.com", "msftncsi.com", "captive.apple.com", "detectportal.firefox.com", "connectivitycheck.gstatic.com", "connectivitycheck.android.com", "neverssl.com"];
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    CHECKS.iter().any(|d| host == *d || host.strip_suffix(d).is_some_and(|sub| sub.ends_with('.')))
 }
 
 /// Servers that couldn't do it lately, so the next requests don't wait for
@@ -191,6 +200,11 @@ fn remember_no_https(host: &str) {
 async fn attempt(host: &str, request: &str, strategy: Strategy) -> Option<(Upgraded, Vec<u8>)> {
     let attempt = async {
         let addrs = doh::resolve(host, 443).await.ok()?;
+        // DoH out: likely a Wi-Fi waiting for its sign-in, which answers plain
+        // HTTP only; trying HTTPS would hold its page up for many seconds.
+        if doh::out() {
+            return None;
+        }
         let mut tcp = None;
         // Not to this PC or the home network by a name (see proxy::connect).
         for addr in addrs.iter().filter(|a| !super::proxy::local_address(&a.ip())).take(3) {
@@ -247,6 +261,12 @@ mod tests {
         assert_eq!(origin_form(head, "example.com", 80), "HEAD /?x HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n");
         let head = "GET /a HTTP/1.1\r\nHost: example.com\r\nConnection: keep-alive\r\n\r\n";
         assert_eq!(origin_form(head, "example.com", 80), "GET /a HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n");
+    }
+
+    #[test]
+    fn sign_in_checks_stay_http() {
+        assert!(connectivity_check("www.msftconnecttest.com") && connectivity_check("captive.apple.com") && connectivity_check("NEVERSSL.com."));
+        assert!(!connectivity_check("apple.com") && !connectivity_check("notneverssl.com"));
     }
 
     #[test]

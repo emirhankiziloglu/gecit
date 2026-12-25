@@ -12,6 +12,12 @@
 //! count: every half hour Windows' IPv6 check sent all lookups to the ISP's
 //! DNS for 30 seconds.)
 //!
+//! A name only this network's own DNS knows (a dormitory's or a hotel's
+//! Wi-Fi sign-in page, a company's intranet) doesn't exist for a public
+//! resolver: when DoH says so for real, the system's DNS is asked too (see
+//! [`network_only`]). wifi.gsb.gov.tr, the sign-in page of Türkiye's state
+//! dormitories, is one: without this nobody there could sign in.
+//!
 //! The DoH client lives on a runtime of its own for the whole run. (It used
 //! to be made on whichever runtime asked first; when that was the start-up
 //! strategy test, its runtime ended with the test, every later DoH query
@@ -181,6 +187,89 @@ pub fn poisoned(ip: &IpAddr) -> bool {
     }
 }
 
+// ---- Names of this network only ----
+
+/// What the system's DNS said about a name DoH had no answer for.
+#[derive(Clone)]
+struct Here {
+    /// It pointed at the local network.
+    local: bool,
+    /// A public resolver said there's no such name (rather than DoH being out).
+    only_here: bool,
+    /// Its addresses, and when they were asked: used again for a minute, so a
+    /// page's every connection doesn't wait for both lookups.
+    ips: Vec<IpAddr>,
+    at: Instant,
+}
+
+/// How long this network's own names are kept.
+const HERE_FOR: Duration = Duration::from_secs(60);
+
+fn here() -> &'static Mutex<HashMap<String, Here>> {
+    static H: OnceLock<Mutex<HashMap<String, Here>>> = OnceLock::new();
+    H.get_or_init(Default::default)
+}
+
+fn key_of(host: &str) -> String {
+    host.trim_end_matches('.').to_ascii_lowercase()
+}
+
+/// Whether `host` is this network's own (found by [`resolve`]): it may point
+/// at a local address, and gets its traffic unchanged.
+pub fn on_this_network(host: &str) -> bool {
+    here().lock().unwrap_or_else(|e| e.into_inner()).get(&key_of(host)).is_some_and(|h| h.local || h.only_here)
+}
+
+/// Note what the system's DNS answered. False: not to be used, since the name
+/// changed sides. A website whose own name turns from an internet address
+/// into a local one is DNS rebinding (its page would read the modem's), so a
+/// name keeps the side it was first seen on until the network changes, and
+/// one DoH ever gave an address for never becomes a local one.
+fn note_here(host: &str, addrs: &[SocketAddr], only_here: bool) -> bool {
+    let key = key_of(host);
+    let local = addrs.iter().any(|a| super::proxy::local_address(&a.ip()));
+    if local && cache().lock().unwrap_or_else(|e| e.into_inner()).names.contains_key(&key) {
+        return false;
+    }
+    let mut h = here().lock().unwrap_or_else(|e| e.into_inner());
+    if h.get(&key).is_some_and(|seen| seen.local != local) {
+        return false;
+    }
+    if h.len() >= 4096 {
+        h.clear();
+    }
+    h.insert(key, Here { local, only_here, ips: addrs.iter().map(|a| a.ip()).collect(), at: Instant::now() });
+    true
+}
+
+/// A name public DNS says doesn't exist: this network's DNS may know it.
+/// Not asked when the user turned the system's DNS off as a fallback.
+async fn network_only(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
+    let none = || io::Error::new(io::ErrorKind::NotFound, format!("{host}: no such name (DNS over HTTPS, nor this network's DNS)"));
+    if !super::resolvers::SYSTEM_FALLBACK.load(std::sync::atomic::Ordering::Relaxed) {
+        return Err(io::Error::new(io::ErrorKind::NotFound, format!("{host}: no such name (DNS over HTTPS)")));
+    }
+    let found = system(host, port).await.map_err(|_| none())?;
+    if !note_here(host, &found, true) {
+        return Err(none());
+    }
+    Ok(found)
+}
+
+/// For a site kept out of TRustDPI: the system's DNS, as without TRustDPI,
+/// and DoH only when that has no usable address.
+pub async fn resolve_direct(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
+    match system(host.trim_start_matches('[').trim_end_matches(']'), port).await {
+        Ok(found) => Ok(found),
+        Err(_) => resolve(host, port).await,
+    }
+}
+
+/// Whether DoH was just found to be out (a Wi-Fi before its sign-in, say).
+pub fn out() -> bool {
+    cache().lock().unwrap_or_else(|e| e.into_inner()).rest_until.is_some_and(|t| t > Instant::now())
+}
+
 /// After a network change: every name is asked again, and "DoH is out" is
 /// forgotten. The addresses stay as last-known ones, for when DoH can't be
 /// reached on the new network either.
@@ -194,6 +283,7 @@ pub fn forget() {
     }
     c.rest_until = None;
     drop(c);
+    here().lock().unwrap_or_else(|e| e.into_inner()).clear();
     super::resolvers::reset_health();
 }
 
@@ -292,7 +382,7 @@ pub async fn resolve(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
     if !ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
         return system(host, port).await;
     }
-    let key = host.to_ascii_lowercase();
+    let key = key_of(host);
     let now = Instant::now();
     let at = |ips: &[IpAddr]| ips.iter().map(|ip| SocketAddr::new(*ip, port)).collect::<Vec<_>>();
     let (skip_doh, stale) = {
@@ -306,6 +396,10 @@ pub async fn resolve(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
         let resting = c.rest_until.is_some_and(|t| t > now);
         (resting || !ENABLED.load(std::sync::atomic::Ordering::Relaxed), known.map(|(ips, _)| ips.clone()))
     };
+    let known_here = here().lock().unwrap_or_else(|e| e.into_inner()).get(&key).filter(|h| h.only_here && h.at.elapsed() < HERE_FOR).map(|h| at(&h.ips));
+    if let Some(found) = known_here.filter(|_| super::resolvers::SYSTEM_FALLBACK.load(std::sync::atomic::Ordering::Relaxed)) {
+        return Ok(found);
+    }
     let doh_on = ENABLED.load(std::sync::atomic::Ordering::Relaxed);
     if !skip_doh {
         if let Some((rt, client)) = doh() {
@@ -325,8 +419,10 @@ pub async fn resolve(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
                     keep(&found.ips, found.ttl);
                     return Ok(at(&found.ips));
                 }
-                // DoH says there's no such name: that's the answer (the ISP's
-                // DNS isn't asked to say otherwise).
+                // No such name on the internet: it may be this network's own.
+                Some(found) if found.no_such_name && found.from_zone => return network_only(host, port).await,
+                // A resolver that blocks (ads, malware) says so without the
+                // zone's record: that stands, the ISP's DNS isn't asked.
                 Some(found) if found.no_such_name => {
                     return Err(io::Error::new(io::ErrorKind::NotFound, format!("{host}: no such name (DNS over HTTPS)")));
                 }
@@ -366,7 +462,13 @@ async fn plain_dns(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
         return Err(io::Error::new(io::ErrorKind::NotFound, format!("{host}: DNS over HTTPS couldn't answer, and falling back to the system's DNS is off")));
     }
     SYSTEM_FALLBACKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    system(host, port).await
+    let found = system(host, port).await?;
+    // Before a Wi-Fi's sign-in DoH is out, and the sign-in page is often on a
+    // local address: noted, so the proxy lets it through.
+    if !note_here(host, &found, false) {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("{host} now points at another kind of address; refused")));
+    }
+    Ok(found)
 }
 
 /// The system's DNS, without block-page addresses.
@@ -411,6 +513,9 @@ pub struct Found {
     pub ips: Vec<IpAddr>,
     pub ttl: Duration,
     pub no_such_name: bool,
+    /// "No such name" came with the zone's own record (SOA), as a real one
+    /// does (RFC 2308); a blocking resolver's made-up one doesn't.
+    pub from_zone: bool,
 }
 
 /// The first answer from the resolvers, asked a moment apart: a slow or
@@ -515,7 +620,8 @@ async fn ask(client: &reqwest::Client, url: &str, name: &str, kind: Kind) -> Res
         })
         .filter(|ip| !poisoned(ip))
         .collect();
-    Ok(Found { ips, ttl: Duration::from_secs(ttl.clamp(60, 3600)), no_such_name })
+    let from_zone = answer["Authority"].as_array().is_some_and(|a| a.iter().any(|r| r["type"].as_u64() == Some(6)));
+    Ok(Found { ips, ttl: Duration::from_secs(ttl.clamp(60, 3600)), no_such_name, from_zone })
 }
 
 #[cfg(test)]
@@ -537,6 +643,28 @@ mod tests {
         assert!(poisoned(&"127.0.0.1".parse().unwrap()));
         assert!(!poisoned(&"192.168.1.1".parse().unwrap()));
         assert!(!poisoned(&"162.159.135.232".parse().unwrap()));
+    }
+
+    /// A sign-in page on a local address is let through; a website turning
+    /// from the internet to the local network (DNS rebinding) isn't.
+    #[test]
+    fn names_of_this_network() {
+        let at = |ip: &str| vec![SocketAddr::new(ip.parse().unwrap(), 443)];
+        assert!(!on_this_network("wifi.dorm.test"));
+        assert!(note_here("wifi.dorm.test", &at("10.20.0.1"), true));
+        assert!(on_this_network("WIFI.dorm.test."));
+        assert!(!note_here("wifi.dorm.test", &at("93.184.216.34"), true), "changed sides");
+        // Known nowhere else, yet on an internet address: still this network's.
+        assert!(note_here("portal.dorm.test", &at("93.184.216.34"), true));
+        assert!(on_this_network("portal.dorm.test"));
+        assert!(!note_here("portal.dorm.test", &at("192.168.1.1"), true), "rebinding");
+        // DoH out, an ordinary site: nothing special about it.
+        assert!(note_here("site.test", &at("93.184.216.34"), false));
+        assert!(!on_this_network("site.test"));
+        // DoH once gave it an address: never a local one after.
+        cache().lock().unwrap().names.insert("evil.test".into(), (vec!["93.184.216.34".parse().unwrap()], Instant::now()));
+        assert!(!note_here("evil.test", &at("192.168.1.1"), true));
+        assert!(!on_this_network("evil.test"));
     }
 
     /// The bug this module had: a lookup from a short-lived runtime (the

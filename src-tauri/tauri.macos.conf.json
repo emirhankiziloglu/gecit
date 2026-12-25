@@ -3,6 +3,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "TRustDPI",
         "width": 1120,
         "height": 760,

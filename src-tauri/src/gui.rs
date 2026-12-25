@@ -5,7 +5,7 @@ use crate::service::{Core, DiscordView, State};
 use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, RunEvent, WindowEvent, Wry};
+use tauri::{AppHandle, Manager, RunEvent, Wry};
 
 type CoreState<'a> = tauri::State<'a, Arc<Core>>;
 
@@ -33,12 +33,28 @@ fn refresh_tray_now(app: &AppHandle) {
     let _ = tray.icon.set_tooltip(Some(if running { t("TRustDPI — çalışıyor", "TRustDPI — running") } else { t("TRustDPI — durduruldu", "TRustDPI — stopped") }));
 }
 
+/// The window brought forward, made first if there is none: in the tray
+/// TRustDPI has no window at all, so WebView2's processes (most of its
+/// memory) are gone too. On a thread of its own: on Windows, making a window
+/// from an event handler would deadlock.
 fn show_window(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
-    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        static MAKING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _one = MAKING.lock().unwrap_or_else(|e| e.into_inner());
+        let window = app.get_webview_window("main").map(Ok).unwrap_or_else(|| {
+            let config = app.config().app.windows.first().cloned().unwrap_or_default();
+            tauri::WebviewWindowBuilder::from_config(&app, &config)?.build()
+        });
+        match window {
+            Ok(w) => {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+            Err(e) => log::error!("window: {e}"),
+        }
+    });
 }
 
 #[tauri::command]
@@ -451,22 +467,17 @@ pub fn run(minimized: bool) {
             }
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                let to_tray = window.app_handle().try_state::<Arc<Core>>().is_some_and(|c| c.cfg.lock().unwrap().close_to_tray);
-                if to_tray {
-                    api.prevent_close();
-                    let _ = window.hide();
-                }
-            }
-        })
         .build(tauri::generate_context!());
     match app {
-        Ok(app) => app.run(move |_, event| {
-            if let RunEvent::Exit = event {
-                // Windows' proxy setting back as it was, connections closed.
+        Ok(app) => app.run(move |_, event| match event {
+            // The last window closed (no code; Quit has one): on in the tray,
+            // unless closing is set to quit.
+            RunEvent::ExitRequested { code: None, api, .. } if exit_core.cfg.lock().unwrap().close_to_tray => api.prevent_exit(),
+            // Windows' proxy setting back as it was, connections closed.
+            RunEvent::Exit => {
                 let _ = exit_core.stop();
             }
+            _ => {}
         }),
         Err(e) => log::error!("window: {e}"),
     }

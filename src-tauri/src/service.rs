@@ -443,7 +443,7 @@ impl Core {
             let l = self.live.read().unwrap();
             (l.strategy, policy::coverage(&l, &running, active), policy::route(&l, "discord.com", false, doh::hosts_blocked("discord.com")))
         };
-        crate::doctor::build(&cfg, strategy, facts, apps, discord, report)
+        crate::doctor::build(&cfg, strategy, facts, apps, &running, discord, report)
     }
 
     fn report_text(&self, facts: &crate::doctor::Facts) -> String {

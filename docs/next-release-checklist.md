@@ -39,6 +39,8 @@ Nothing here has been pushed or released; the `trustdpi-next` branch is local un
 | Leftover proxy | quit TRustDPI from Task Manager *and* kill the guard, open the Doctor from a fresh start before Start | "A leftover proxy setting" fails, "Put it back" fixes it |
 | Port conflict | run `python -m http.server 10801` before starting | Doctor: port used by another program |
 | Captive portal | a hotel/café Wi-Fi, or a hotspot with a login page | Doctor warns, "Open the sign-in page" opens it |
+| Names only this network knows | through the proxy, a name public DNS denies and the router answers (`curl -x http://127.0.0.1:10801 http://hgw.hgw.local/` on a Türk Telekom modem); a dormitory's `wifi.gsb.gov.tr` | the page opens; `http://192.168.1.1.nip.io/` is still refused |
+| Memory in the tray | close the window, look at Task Manager; open it again from the tray | no WebView2 processes while closed; the window comes back |
 | DNS Health Lab | Settings → DNS → Measure now; add a custom resolver (`https://dns.quad9.net/dns-query` is refused: no JSON) | medians fill in; bad resolver refused with the reason |
 | Network profiles | connect to a phone hotspot and back | a second network appears; the first one's method is used at once on return (log: "a known network") |
 | Settings export/import | export, change a few settings, import the file | settings restored; a hand-broken value is reported, not applied |

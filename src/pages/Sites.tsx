@@ -150,18 +150,7 @@ export default function Sites({ state, refresh, go }: PageProps) {
           />
         </Section>
 
-        {state.route_all ? (
-          <DomainList
-            title={t('TRustDPI’dan geçmesin', 'Keep out of TRustDPI')}
-            description={t(
-              'Bankan, iş VPN’inin adresleri ya da TRustDPI’dan geçince sorun çıkaran bir site: bunlar her zaman doğrudan bağlanır.',
-              'Your bank, your work VPN’s addresses, or a site that misbehaves through TRustDPI: these always connect directly.',
-            )}
-            items={state.excluded}
-            empty={t('İstisna yok; her site TRustDPI’dan geçiyor.', 'No exceptions: every site goes through TRustDPI.')}
-            onSave={(list, msg) => save('excluded', list, msg)}
-          />
-        ) : (
+        {!state.route_all && (
           <>
             <Section title={t('Hazır listeler', 'Presets')} description={t('Türkiye’de engellenen ve TRustDPI’ın aşabildiği servisler.', 'Services blocked in Türkiye that TRustDPI can get past.')}>
               {GROUPS.map((g, i) => {
@@ -196,6 +185,17 @@ export default function Sites({ state, refresh, go }: PageProps) {
             />
           </>
         )}
+
+        <DomainList
+          title={t('TRustDPI’dan geçmesin', 'Keep out of TRustDPI')}
+          description={t(
+            'Kara liste: bankan, iş VPN’inin adresleri, yurt ya da otel Wi‑Fi’ının giriş sayfası veya TRustDPI’dan geçince sorun çıkaran bir site. Bunlar ve alt alan adları her zaman doğrudan bağlanır.',
+            'Your bank, your work VPN’s addresses, a dormitory’s or hotel’s Wi‑Fi sign-in page, or a site that misbehaves through TRustDPI: these and their subdomains always connect directly.',
+          )}
+          items={state.excluded}
+          empty={state.route_all ? t('İstisna yok; her site TRustDPI’dan geçiyor.', 'No exceptions: every site goes through TRustDPI.') : t('İstisna yok.', 'No exceptions.')}
+          onSave={(list, msg) => save('excluded', list, msg)}
+        />
       </Stack>
     </>
   );

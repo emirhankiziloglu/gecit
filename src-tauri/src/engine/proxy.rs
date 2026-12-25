@@ -265,10 +265,10 @@ async fn http(mut client: TcpStream, live: Arc<RwLock<Live>>, stats: Arc<Stats>)
         }
     };
     // One request per connection, so every request's Host is disguised
-    // (an excluded site's isn't: it gets the request as it was, but for
+    // (an excluded site's or this network's own isn't: it gets the request as it was, but for
     // the proxy's own headers).
     let mut out = disguise_http(&head, true);
-    if excluded {
+    if excluded || doh::on_this_network(&host) {
         out = out.replacen("\r\nhOSt:", "\r\nHost:", 1);
     }
     upstream.write_all(out.as_bytes()).await?;
@@ -342,16 +342,19 @@ fn http_request_head(data: &[u8]) -> Option<usize> {
 /// A connection to `host:port`, the name looked up over DoH. `turn`: which
 /// try this is; each starts at the next address.
 async fn connect(host: &str, port: u16, stats: &Stats, turn: usize, live: &Arc<RwLock<Live>>) -> io::Result<TcpStream> {
-    let mut addrs = doh::resolve(host, port).await.inspect_err(|e| {
+    let excluded = live.read().unwrap_or_else(|e| e.into_inner()).excluded(host);
+    let found = if excluded { doh::resolve_direct(host, port).await } else { doh::resolve(host, port).await };
+    let mut addrs = found.inspect_err(|e| {
         stats.failed.fetch_add(1, Ordering::Relaxed);
         note_failure(host, e);
     })?;
     // A name pointing at this PC or the home network: a website could use
     // that to reach the modem's page through TRustDPI, past the browser's
-    // guard against it. Asked for by address, or excluded by the user, fine.
+    // guard against it. Asked for by address, or excluded by the user, fine;
+    // so is a name only this network knows (a Wi-Fi's sign-in page).
     let literal = host.trim_start_matches('[').trim_end_matches(']').parse::<std::net::IpAddr>().is_ok();
     // A name the user pinned in the hosts file is theirs to point anywhere.
-    if !literal && !doh::in_hosts_file(host) && !live.read().unwrap_or_else(|e| e.into_inner()).excluded(host) {
+    if !literal && !doh::in_hosts_file(host) && !excluded && !doh::on_this_network(host) {
         let before = addrs.len();
         addrs.retain(|a| !local_address(&a.ip()));
         if addrs.is_empty() && before > 0 {
@@ -441,12 +444,13 @@ async fn relay(mut client: TcpStream, mut upstream: TcpStream, mut first: Vec<u8
         }
         let (chosen, listed, excluded) = {
             let l = live.read().unwrap_or_else(|e| e.into_inner());
-            (l.strategy, l.listed(host), l.excluded(host))
+            (l.strategy, l.listed(host), l.excluded(host) || doh::on_this_network(host))
         };
         let (hello, rest) = first.split_at(want);
         if excluded {
             // Kept out of TRustDPI by the user, yet sent here (a program using
-            // the manual proxy): passed along untouched.
+            // the manual proxy), or this network's own name, which no filter
+            // is in front of: passed along untouched.
             upstream.write_all(&first).await?;
             return pipe(client, upstream, &stats).await;
         }
@@ -539,7 +543,7 @@ async fn relay(mut client: TcpStream, mut upstream: TcpStream, mut first: Vec<u8
         // HTTPS when the server can, else as it is with the Host disguised.
         let (upgrade, strategy, excluded) = {
             let l = live.read().unwrap_or_else(|e| e.into_inner());
-            (l.https_upgrade, l.strategy, l.excluded(host))
+            (l.https_upgrade, l.strategy, l.excluded(host) || doh::on_this_network(host))
         };
         if excluded {
             upstream.write_all(&first).await?;

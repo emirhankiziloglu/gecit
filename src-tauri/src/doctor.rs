@@ -97,7 +97,7 @@ fn step(id: &'static str, status: Status, ms: Option<u32>, detail: impl Into<Str
 /// The steps and conflicts for `cfg`, with what `facts` found.
 /// `discord`: where discord.com goes by the rules (the end-to-end step
 /// tests the proxy itself; the rules may send Discord elsewhere).
-pub fn build(cfg: &Config, strategy: Strategy, facts: Facts, apps: Vec<AppCoverage>, discord: policy::Route, report: String) -> Doctor {
+pub fn build(cfg: &Config, strategy: Strategy, facts: Facts, apps: Vec<AppCoverage>, running: &[String], discord: policy::Route, report: String) -> Doctor {
     let mut steps = Vec::new();
 
     // 1. TRustDPI's port answers as TRustDPI (this process or the window's).
@@ -188,6 +188,18 @@ pub fn build(cfg: &Config, strategy: Strategy, facts: Facts, apps: Vec<AppCovera
         Some(what) => step("foreign_proxy", Status::Warn, None, what),
         None => step("foreign_proxy", Status::Ok, None, ""),
     });
+    conflicts.push(match packet_tools(running) {
+        found if found.is_empty() => step("packet_tool", Status::Ok, None, ""),
+        found => step(
+            "packet_tool",
+            Status::Warn,
+            None,
+            format!(
+                "{} is running: it changes every program's traffic (and often DNS) by itself, also while TRustDPI is stopped; close it, or remove its service, if a site or a Wi-Fi sign-in page won't open",
+                found.join(", ")
+            ),
+        ),
+    });
     conflicts.push(if answering {
         step("port", Status::Ok, None, format!("127.0.0.1:{} is TRustDPI's", cfg.port))
     } else if std::net::TcpListener::bind(("127.0.0.1", cfg.port)).is_err() {
@@ -214,6 +226,14 @@ pub fn build(cfg: &Config, strategy: Strategy, facts: Facts, apps: Vec<AppCovera
     }
 }
 
+/// Other bypass tools that rewrite packets system-wide (WinDivert), among
+/// the running programs: they usually run as a service, so closing their
+/// window, or TRustDPI, doesn't stop them.
+fn packet_tools(running: &[String]) -> Vec<&'static str> {
+    const TOOLS: [(&str, &[&str]); 2] = [("GoodbyeDPI", &["goodbyedpi.exe"]), ("zapret", &["winws.exe", "winws2.exe"])];
+    TOOLS.iter().filter(|(_, exes)| running.iter().any(|r| exes.iter().any(|e| r.eq_ignore_ascii_case(e)))).map(|(name, _)| *name).collect()
+}
+
 /// An exported doctor run, saved in the Downloads folder (or home).
 pub fn export(json: &str) -> Result<String, String> {
     save_json("trustdpi-doctor", json)
@@ -236,6 +256,13 @@ pub fn save_json(prefix: &str, json: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn finds_packet_tools() {
+        let running = ["explorer.exe", "GoodbyeDPI.exe"].map(String::from);
+        assert_eq!(super::packet_tools(&running), ["GoodbyeDPI"]);
+        assert!(super::packet_tools(&["gecit.exe".to_string()]).is_empty());
+    }
+
     #[test]
     fn export_takes_only_json() {
         assert!(super::export("not json").is_err());

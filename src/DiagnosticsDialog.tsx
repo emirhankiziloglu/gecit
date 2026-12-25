@@ -31,6 +31,8 @@ function title(id: string, t: T): string {
       return t('Kalmış proxy ayarı', 'A leftover proxy setting');
     case 'foreign_proxy':
       return t('Başka bir proxy', 'Another proxy');
+    case 'packet_tool':
+      return t('Başka bir DPI aracı (GoodbyeDPI, zapret)', 'Another DPI tool (GoodbyeDPI, zapret)');
     case 'port':
       return t('Port çakışması', 'A port conflict');
     case 'captive_portal':

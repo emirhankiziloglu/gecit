@@ -444,6 +444,7 @@ async function mock<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
           { id: 'stale_proxy', status: 'ok', ms: null, detail: '' },
           { id: 'foreign_proxy', status: 'warn', ms: null, detail: 'a manual proxy on this computer (port 1080)' },
           { id: 'port', status: 'ok', ms: null, detail: '127.0.0.1:10801 is TRustDPI’s' },
+          { id: 'packet_tool', status: 'ok', ms: null, detail: '' },
           { id: 'captive_portal', status: 'ok', ms: 48, detail: '' },
         ],
         apps,
